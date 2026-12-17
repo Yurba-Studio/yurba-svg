@@ -3,141 +3,155 @@
 
 #include "element.h"
 
-namespace yurba::svg {
+namespace yurba::svg
+{
 
-class SVGMarkerPosition {
-public:
-    SVGMarkerPosition(const SVGMarkerElement* element, const Point& origin, float angle)
-        : m_element(element), m_origin(origin), m_angle(angle)
-    {}
+	class SVGMarkerPosition
+	{
+		public:
+			SVGMarkerPosition(const SVGMarkerElement* element, const Point& origin, float angle)
+				: m_element(element), m_origin(origin), m_angle(angle)
+			{
+			}
 
-    const SVGMarkerElement* element() const { return m_element; }
-    const Point& origin() const { return m_origin; }
-    float angle() const { return m_angle; }
+			const SVGMarkerElement* element() const { return m_element; }
 
-    Rect markerBoundingBox(float strokeWidth) const;
-    void renderMarker(SVGRenderState& state, float strokeWidth) const;
+			const Point& origin() const { return m_origin; }
 
-private:
-    const SVGMarkerElement* m_element;
-    Point m_origin;
-    float m_angle;
-};
+			float angle() const { return m_angle; }
 
-using SVGMarkerPositionList = std::vector<SVGMarkerPosition>;
+			Rect markerBoundingBox(float strokeWidth) const;
+			void renderMarker(SVGRenderState& state, float strokeWidth) const;
 
-class SVGGeometryElement : public SVGGraphicsElement {
-public:
-    SVGGeometryElement(Document* document, ElementID id);
+		private:
+			const SVGMarkerElement* m_element;
+			Point m_origin;
+			float m_angle;
+	};
 
-    bool isGeometryElement() const final { return true; }
+	using SVGMarkerPositionList = std::vector<SVGMarkerPosition>;
 
-    Rect fillBoundingBox() const override { return m_fillBoundingBox; }
-    Rect strokeBoundingBox() const override;
-    void layoutElement(const SVGLayoutState& state) override;
+	class SVGGeometryElement : public SVGGraphicsElement
+	{
+		public:
+			SVGGeometryElement(Document* document, ElementID id);
 
-    bool isRenderable() const { return !m_path.isNull() && !isDisplayNone() && !isVisibilityHidden(); }
+			bool isGeometryElement() const final { return true; }
 
-    FillRule fill_rule() const { return m_fill_rule; }
-    FillRule clip_rule() const { return m_clip_rule; }
+			Rect fillBoundingBox() const override { return m_fillBoundingBox; }
 
-    virtual Rect updateShape(Path& path) = 0;
+			Rect strokeBoundingBox() const override;
+			void layoutElement(const SVGLayoutState& state) override;
 
-    void updateMarkerPositions(SVGMarkerPositionList& positions, const SVGLayoutState& state);
-    void render(SVGRenderState& state) const override;
+			bool isRenderable() const { return !m_path.isNull() && !isDisplayNone() && !isVisibilityHidden(); }
 
-    const Path& path() const { return m_path; }
+			FillRule fill_rule() const { return m_fill_rule; }
 
-    // in local coordinates; the stroke is tested without caps, joins or dashes
-    bool containsPoint(float x, float y, PointerEvents events, float slop) const;
+			FillRule clip_rule() const { return m_clip_rule; }
 
-private:
-    bool m_fillPainted = true;
-    bool m_strokePainted = false;
-    Path m_path;
-    Rect m_fillBoundingBox;
-    StrokeData m_strokeData;
+			virtual Rect updateShape(Path& path) = 0;
 
-    SVGPaintServer m_fill;
-    SVGPaintServer m_stroke;
-    SVGMarkerPositionList m_markerPositions;
+			void updateMarkerPositions(SVGMarkerPositionList& positions, const SVGLayoutState& state);
+			void render(SVGRenderState& state) const override;
 
-    FillRule m_fill_rule = FillRule::NonZero;
-    FillRule m_clip_rule = FillRule::NonZero;
-};
+			const Path& path() const { return m_path; }
 
-class SVGLineElement final : public SVGGeometryElement {
-public:
-    SVGLineElement(Document* document);
+			// in local coordinates; the stroke is tested without caps, joins or dashes
+			bool containsPoint(float x, float y, PointerEvents events, float slop) const;
 
-    Rect updateShape(Path& path) final;
+		private:
+			bool m_fillPainted = true;
+			bool m_strokePainted = false;
+			Path m_path;
+			Rect m_fillBoundingBox;
+			StrokeData m_strokeData;
 
-private:
-    SVGLength m_x1;
-    SVGLength m_y1;
-    SVGLength m_x2;
-    SVGLength m_y2;
-};
+			SVGPaintServer m_fill;
+			SVGPaintServer m_stroke;
+			SVGMarkerPositionList m_markerPositions;
 
-class SVGRectElement final : public SVGGeometryElement {
-public:
-    SVGRectElement(Document* document);
+			FillRule m_fill_rule = FillRule::NonZero;
+			FillRule m_clip_rule = FillRule::NonZero;
+	};
 
-    Rect updateShape(Path& path) final;
+	class SVGLineElement final : public SVGGeometryElement
+	{
+		public:
+			SVGLineElement(Document* document);
 
-private:
-    SVGLength m_x;
-    SVGLength m_y;
-    SVGLength m_width;
-    SVGLength m_height;
-    SVGLength m_rx;
-    SVGLength m_ry;
-};
+			Rect updateShape(Path& path) final;
 
-class SVGEllipseElement final : public SVGGeometryElement {
-public:
-    SVGEllipseElement(Document* document);
+		private:
+			SVGLength m_x1;
+			SVGLength m_y1;
+			SVGLength m_x2;
+			SVGLength m_y2;
+	};
 
-    Rect updateShape(Path& path) final;
+	class SVGRectElement final : public SVGGeometryElement
+	{
+		public:
+			SVGRectElement(Document* document);
 
-private:
-    SVGLength m_cx;
-    SVGLength m_cy;
-    SVGLength m_rx;
-    SVGLength m_ry;
-};
+			Rect updateShape(Path& path) final;
 
-class SVGCircleElement final : public SVGGeometryElement {
-public:
-    SVGCircleElement(Document* document);
+		private:
+			SVGLength m_x;
+			SVGLength m_y;
+			SVGLength m_width;
+			SVGLength m_height;
+			SVGLength m_rx;
+			SVGLength m_ry;
+	};
 
-    Rect updateShape(Path& path) final;
+	class SVGEllipseElement final : public SVGGeometryElement
+	{
+		public:
+			SVGEllipseElement(Document* document);
 
-private:
-    SVGLength m_cx;
-    SVGLength m_cy;
-    SVGLength m_r;
-};
+			Rect updateShape(Path& path) final;
 
-class SVGPolyElement final : public SVGGeometryElement {
-public:
-    SVGPolyElement(Document* document, ElementID id);
+		private:
+			SVGLength m_cx;
+			SVGLength m_cy;
+			SVGLength m_rx;
+			SVGLength m_ry;
+	};
 
-    Rect updateShape(Path& path) final;
+	class SVGCircleElement final : public SVGGeometryElement
+	{
+		public:
+			SVGCircleElement(Document* document);
 
-private:
-    SVGPointList m_points;
-};
+			Rect updateShape(Path& path) final;
 
-class SVGPathElement final : public SVGGeometryElement {
-public:
-    SVGPathElement(Document* document);
+		private:
+			SVGLength m_cx;
+			SVGLength m_cy;
+			SVGLength m_r;
+	};
 
-    Rect updateShape(Path& path) final;
+	class SVGPolyElement final : public SVGGeometryElement
+	{
+		public:
+			SVGPolyElement(Document* document, ElementID id);
 
-private:
-    SVGPath m_d;
-};
+			Rect updateShape(Path& path) final;
+
+		private:
+			SVGPointList m_points;
+	};
+
+	class SVGPathElement final : public SVGGeometryElement
+	{
+		public:
+			SVGPathElement(Document* document);
+
+			Rect updateShape(Path& path) final;
+
+		private:
+			SVGPath m_d;
+	};
 
 } // namespace yurba::svg
 

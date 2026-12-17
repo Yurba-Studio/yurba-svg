@@ -5,172 +5,201 @@
 
 #include <optional>
 
-namespace yurba::svg {
+namespace yurba::svg
+{
 
-class SVGTextPositioningElement;
-class SVGTextElement;
-class SVGTextPathElement;
+	class SVGTextPositioningElement;
+	class SVGTextElement;
+	class SVGTextPathElement;
 
-struct SVGCharacterPosition {
-    std::optional<float> x;
-    std::optional<float> y;
-    std::optional<float> dx;
-    std::optional<float> dy;
-    std::optional<float> rotate;
-};
+	struct SVGCharacterPosition
+	{
+			std::optional<float> x;
+			std::optional<float> y;
+			std::optional<float> dx;
+			std::optional<float> dy;
+			std::optional<float> rotate;
+	};
 
-using SVGCharacterPositions = std::map<size_t, SVGCharacterPosition>;
+	using SVGCharacterPositions = std::map<size_t, SVGCharacterPosition>;
 
-struct SVGTextPosition {
-    SVGTextPosition(const SVGNode* node, size_t startOffset, size_t endOffset)
-        : node(node), startOffset(startOffset), endOffset(endOffset)
-    {}
+	struct SVGTextPosition
+	{
+			SVGTextPosition(const SVGNode* node, size_t startOffset, size_t endOffset)
+				: node(node), startOffset(startOffset), endOffset(endOffset)
+			{
+			}
 
-    const SVGNode* node;
-    size_t startOffset;
-    size_t endOffset;
-};
+			const SVGNode* node;
+			size_t startOffset;
+			size_t endOffset;
+	};
 
-using SVGTextPositionList = std::vector<SVGTextPosition>;
+	using SVGTextPositionList = std::vector<SVGTextPosition>;
 
-struct SVGTextFragment {
-    explicit SVGTextFragment(const SVGTextPositioningElement* element) : element(element) {}
-    const SVGTextPositioningElement* element;
-    Transform lengthAdjustTransform;
-    size_t offset = 0;
-    size_t length = 0;
-    bool startsNewTextChunk = false;
-    float x = 0;
-    float y = 0;
-    float width = 0;
-    float height = 0;
-    float angle = 0;
-    // one character on a <textPath>, hidden past its end
-    const SVGTextPathElement* path = nullptr;
-    bool hidden = false;
-};
+	struct SVGTextFragment
+	{
+			explicit SVGTextFragment(const SVGTextPositioningElement* element) : element(element) {}
 
-using SVGTextFragmentList = std::vector<SVGTextFragment>;
+			const SVGTextPositioningElement* element;
+			Transform lengthAdjustTransform;
+			size_t offset = 0;
+			size_t length = 0;
+			bool startsNewTextChunk = false;
+			float x = 0;
+			float y = 0;
+			float width = 0;
+			float height = 0;
+			float angle = 0;
+			// one character on a <textPath>, hidden past its end
+			const SVGTextPathElement* path = nullptr;
+			bool hidden = false;
+	};
 
-class SVGTextFragmentsBuilder {
-public:
-    SVGTextFragmentsBuilder(std::u32string& text, SVGTextFragmentList& fragments);
+	using SVGTextFragmentList = std::vector<SVGTextFragment>;
 
-    void build(const SVGTextElement* textElement);
+	class SVGTextFragmentsBuilder
+	{
+		public:
+			SVGTextFragmentsBuilder(std::u32string& text, SVGTextFragmentList& fragments);
 
-private:
-    void handleText(const SVGTextNode* node);
-    void handleElement(const SVGTextPositioningElement* element);
-    void fillCharacterPositions(const SVGTextPosition& position);
-    std::u32string& m_text;
-    SVGTextFragmentList& m_fragments;
-    SVGCharacterPositions m_characterPositions;
-    SVGTextPositionList m_textPositions;
-    size_t m_characterOffset = 0;
-    float m_x = 0;
-    float m_y = 0;
-};
+			void build(const SVGTextElement* textElement);
 
-class SVGTextContentElement : public SVGGraphicsElement {
-public:
-    SVGTextContentElement(Document* document, ElementID id);
+		private:
+			void handleText(const SVGTextNode* node);
+			void handleElement(const SVGTextPositioningElement* element);
+			void fillCharacterPositions(const SVGTextPosition& position);
+			std::u32string& m_text;
+			SVGTextFragmentList& m_fragments;
+			SVGCharacterPositions m_characterPositions;
+			SVGTextPositionList m_textPositions;
+			size_t m_characterOffset = 0;
+			float m_x = 0;
+			float m_y = 0;
+	};
 
-    bool isTextContentElement() const final { return true; }
+	class SVGTextContentElement : public SVGGraphicsElement
+	{
+		public:
+			SVGTextContentElement(Document* document, ElementID id);
 
-    const SVGLength& textLength() const { return m_textLength; }
-    LengthAdjust lengthAdjust() const { return m_lengthAdjust.value(); }
+			bool isTextContentElement() const final { return true; }
 
-    const Font& font() const { return m_font; }
-    const SVGPaintServer& fill() const { return m_fill; }
-    const SVGPaintServer& stroke() const { return m_stroke; }
+			const SVGLength& textLength() const { return m_textLength; }
 
-    bool isVerticalWritingMode() const { return m_writing_mode == WritingMode::Vertical; }
-    bool isUprightTextOrientation() const { return m_text_orientation == TextOrientation::Upright; }
+			LengthAdjust lengthAdjust() const { return m_lengthAdjust.value(); }
 
-    float stroke_width() const { return m_stroke_width; }
-    float letter_spacing() const { return m_letter_spacing; }
-    float word_spacing() const { return m_word_spacing; }
-    float baseline_offset() const { return m_baseline_offset; }
-    AlignmentBaseline alignment_baseline() const { return m_alignment_baseline; }
-    DominantBaseline dominant_baseline() const { return m_dominant_baseline; }
-    TextAnchor text_anchor() const { return m_text_anchor; }
-    WhiteSpace white_space() const { return m_white_space; }
-    Direction direction() const { return m_direction; }
+			const Font& font() const { return m_font; }
 
-    void layoutElement(const SVGLayoutState& state) override;
+			const SVGPaintServer& fill() const { return m_fill; }
 
-private:
-    float convertBaselineOffset(const BaselineShift& baselineShift) const;
-    SVGLength m_textLength;
-    SVGEnumeration<LengthAdjust> m_lengthAdjust;
+			const SVGPaintServer& stroke() const { return m_stroke; }
 
-    Font m_font;
-    SVGPaintServer m_fill;
-    SVGPaintServer m_stroke;
+			bool isVerticalWritingMode() const { return m_writing_mode == WritingMode::Vertical; }
 
-    float m_stroke_width = 1.f;
-    float m_letter_spacing = 0.f;
-    float m_word_spacing = 0.f;
-    float m_baseline_offset = 0.f;
-    AlignmentBaseline m_alignment_baseline = AlignmentBaseline::Auto;
-    DominantBaseline m_dominant_baseline = DominantBaseline::Auto;
-    TextAnchor m_text_anchor = TextAnchor::Start;
-    WhiteSpace m_white_space = WhiteSpace::Default;
-    WritingMode m_writing_mode = WritingMode::Horizontal;
-    TextOrientation m_text_orientation = TextOrientation::Mixed;
-    Direction m_direction = Direction::Ltr;
-};
+			bool isUprightTextOrientation() const { return m_text_orientation == TextOrientation::Upright; }
 
-class SVGTextPositioningElement : public SVGTextContentElement {
-public:
-    SVGTextPositioningElement(Document* document, ElementID id);
+			float stroke_width() const { return m_stroke_width; }
 
-    bool isTextPositioningElement() const final { return true; }
+			float letter_spacing() const { return m_letter_spacing; }
 
-    const LengthList& x() const { return m_x.values(); }
-    const LengthList& y() const { return m_y.values(); }
-    const LengthList& dx() const { return m_dx.values(); }
-    const LengthList& dy() const { return m_dy.values(); }
-    const NumberList& rotate() const { return m_rotate.values(); }
+			float word_spacing() const { return m_word_spacing; }
 
-private:
-    SVGLengthList m_x;
-    SVGLengthList m_y;
-    SVGLengthList m_dx;
-    SVGLengthList m_dy;
-    SVGNumberList m_rotate;
-};
+			float baseline_offset() const { return m_baseline_offset; }
 
-class SVGTSpanElement final : public SVGTextPositioningElement {
-public:
-    SVGTSpanElement(Document* document);
-};
+			AlignmentBaseline alignment_baseline() const { return m_alignment_baseline; }
 
-class SVGTextPathElement final : public SVGTextPositioningElement, public SVGURIReference {
-public:
-    SVGTextPathElement(Document* document);
+			DominantBaseline dominant_baseline() const { return m_dominant_baseline; }
 
-    const SVGLength& startOffset() const { return m_startOffset; }
+			TextAnchor text_anchor() const { return m_text_anchor; }
 
-private:
-    SVGLength m_startOffset;
-};
+			WhiteSpace white_space() const { return m_white_space; }
 
-class SVGTextElement final : public SVGTextPositioningElement {
-public:
-    SVGTextElement(Document* document);
+			Direction direction() const { return m_direction; }
 
-    Rect fillBoundingBox() const final { return boundingBox(false); }
-    Rect strokeBoundingBox() const final { return boundingBox(true); }
+			void layoutElement(const SVGLayoutState& state) override;
 
-    void layout(SVGLayoutState& state) final;
-    void render(SVGRenderState& state) const final;
+		private:
+			float convertBaselineOffset(const BaselineShift& baselineShift) const;
+			SVGLength m_textLength;
+			SVGEnumeration<LengthAdjust> m_lengthAdjust;
 
-private:
-    Rect boundingBox(bool includeStroke) const;
-    SVGTextFragmentList m_fragments;
-    std::u32string m_text;
-};
+			Font m_font;
+			SVGPaintServer m_fill;
+			SVGPaintServer m_stroke;
+
+			float m_stroke_width = 1.f;
+			float m_letter_spacing = 0.f;
+			float m_word_spacing = 0.f;
+			float m_baseline_offset = 0.f;
+			AlignmentBaseline m_alignment_baseline = AlignmentBaseline::Auto;
+			DominantBaseline m_dominant_baseline = DominantBaseline::Auto;
+			TextAnchor m_text_anchor = TextAnchor::Start;
+			WhiteSpace m_white_space = WhiteSpace::Default;
+			WritingMode m_writing_mode = WritingMode::Horizontal;
+			TextOrientation m_text_orientation = TextOrientation::Mixed;
+			Direction m_direction = Direction::Ltr;
+	};
+
+	class SVGTextPositioningElement : public SVGTextContentElement
+	{
+		public:
+			SVGTextPositioningElement(Document* document, ElementID id);
+
+			bool isTextPositioningElement() const final { return true; }
+
+			const LengthList& x() const { return m_x.values(); }
+
+			const LengthList& y() const { return m_y.values(); }
+
+			const LengthList& dx() const { return m_dx.values(); }
+
+			const LengthList& dy() const { return m_dy.values(); }
+
+			const NumberList& rotate() const { return m_rotate.values(); }
+
+		private:
+			SVGLengthList m_x;
+			SVGLengthList m_y;
+			SVGLengthList m_dx;
+			SVGLengthList m_dy;
+			SVGNumberList m_rotate;
+	};
+
+	class SVGTSpanElement final : public SVGTextPositioningElement
+	{
+		public:
+			SVGTSpanElement(Document* document);
+	};
+
+	class SVGTextPathElement final : public SVGTextPositioningElement, public SVGURIReference
+	{
+		public:
+			SVGTextPathElement(Document* document);
+
+			const SVGLength& startOffset() const { return m_startOffset; }
+
+		private:
+			SVGLength m_startOffset;
+	};
+
+	class SVGTextElement final : public SVGTextPositioningElement
+	{
+		public:
+			SVGTextElement(Document* document);
+
+			Rect fillBoundingBox() const final { return boundingBox(false); }
+
+			Rect strokeBoundingBox() const final { return boundingBox(true); }
+
+			void layout(SVGLayoutState& state) final;
+			void render(SVGRenderState& state) const final;
+
+		private:
+			Rect boundingBox(bool includeStroke) const;
+			SVGTextFragmentList m_fragments;
+			std::u32string m_text;
+	};
 
 } // namespace yurba::svg
 

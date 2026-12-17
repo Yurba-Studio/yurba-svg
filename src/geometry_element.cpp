@@ -6,433 +6,483 @@
 #include <cmath>
 #include <limits>
 
-namespace yurba::svg {
-
-Rect SVGMarkerPosition::markerBoundingBox(float strokeWidth) const
+namespace yurba::svg
 {
-    return m_element->markerBoundingBox(m_origin, m_angle, strokeWidth);
-}
 
-void SVGMarkerPosition::renderMarker(SVGRenderState& state, float strokeWidth) const
-{
-    m_element->renderMarker(state, m_origin, m_angle, strokeWidth);
-}
+	Rect SVGMarkerPosition::markerBoundingBox(float strokeWidth) const
+	{
+		return m_element->markerBoundingBox(m_origin, m_angle, strokeWidth);
+	}
 
-SVGGeometryElement::SVGGeometryElement(Document* document, ElementID id)
-    : SVGGraphicsElement(document, id)
-{
-}
+	void SVGMarkerPosition::renderMarker(SVGRenderState& state, float strokeWidth) const
+	{
+		m_element->renderMarker(state, m_origin, m_angle, strokeWidth);
+	}
 
-Rect SVGGeometryElement::strokeBoundingBox() const
-{
-    auto strokeBoundingBox = fillBoundingBox();
-    if(m_stroke.isRenderable()) {
-        float capLimit = m_strokeData.lineWidth() / 2.f;
-        if(m_strokeData.lineCap() == LineCap::Square)
-            capLimit *= PLUTOVG_SQRT2;
-        float joinLimit = m_strokeData.lineWidth() / 2.f;
-        if(m_strokeData.lineJoin() == LineJoin::Miter) {
-            joinLimit *= m_strokeData.miterLimit();
-        }
+	SVGGeometryElement::SVGGeometryElement(Document* document, ElementID id) : SVGGraphicsElement(document, id)
+	{
+	}
 
-        strokeBoundingBox.inflate(std::max(capLimit, joinLimit));
-    }
+	Rect SVGGeometryElement::strokeBoundingBox() const
+	{
+		auto strokeBoundingBox = fillBoundingBox();
+		if(m_stroke.isRenderable())
+		{
+			float capLimit = m_strokeData.lineWidth() / 2.f;
+			if(m_strokeData.lineCap() == LineCap::Square) capLimit *= PLUTOVG_SQRT2;
 
-    for(const auto& markerPosition : m_markerPositions)
-        strokeBoundingBox.unite(markerPosition.markerBoundingBox(m_strokeData.lineWidth()));
-    return strokeBoundingBox;
-}
+			float joinLimit = m_strokeData.lineWidth() / 2.f;
+			if(m_strokeData.lineJoin() == LineJoin::Miter)
+			{
+				joinLimit *= m_strokeData.miterLimit();
+			}
 
-void SVGGeometryElement::layoutElement(const SVGLayoutState& state)
-{
-    m_fill_rule = state.fill_rule();
-    m_clip_rule = state.clip_rule();
-    m_fill = getPaintServer(state.fill(), state.fill_opacity());
-    m_stroke = getPaintServer(state.stroke(), state.stroke_opacity());
-    m_strokeData = getStrokeData(state);
-    m_fillPainted = state.fill().isPainted();
-    m_strokePainted = state.stroke().isPainted();
-    SVGGraphicsElement::layoutElement(state);
+			strokeBoundingBox.inflate(std::max(capLimit, joinLimit));
+		}
 
-    m_path.reset();
-    m_markerPositions.clear();
-    m_fillBoundingBox = updateShape(m_path);
-    updateMarkerPositions(m_markerPositions, state);
-}
+		for(const auto& markerPosition : m_markerPositions)
+			strokeBoundingBox.unite(markerPosition.markerBoundingBox(m_strokeData.lineWidth()));
 
-namespace {
+		return strokeBoundingBox;
+	}
 
-struct PointProbe {
-    float x = 0.f;
-    float y = 0.f;
-    int winding = 0;
-    int crossings = 0;
-    float distance2 = std::numeric_limits<float>::max();
-    plutovg_point_t start = {0.f, 0.f};
-    plutovg_point_t current = {0.f, 0.f};
-    bool open = false;
+	void SVGGeometryElement::layoutElement(const SVGLayoutState& state)
+	{
+		m_fill_rule = state.fill_rule();
+		m_clip_rule = state.clip_rule();
+		m_fill = getPaintServer(state.fill(), state.fill_opacity());
+		m_stroke = getPaintServer(state.stroke(), state.stroke_opacity());
+		m_strokeData = getStrokeData(state);
+		m_fillPainted = state.fill().isPainted();
+		m_strokePainted = state.stroke().isPainted();
 
-    void edge(const plutovg_point_t& a, const plutovg_point_t& b)
-    {
-        if((a.y <= y) != (b.y <= y)) {
-            const float side = (b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y);
-            if(a.y <= y) {
-                if(side > 0.f) { ++winding; ++crossings; }
-            } else if(side < 0.f) {
-                --winding;
-                ++crossings;
-            }
-        }
-    }
+		SVGGraphicsElement::layoutElement(state);
 
-    void line(const plutovg_point_t& a, const plutovg_point_t& b)
-    {
-        edge(a, b);
-        const float dx = b.x - a.x, dy = b.y - a.y;
-        const float length2 = dx * dx + dy * dy;
-        float t = length2 > 0.f ? ((x - a.x) * dx + (y - a.y) * dy) / length2 : 0.f;
-        t = std::clamp(t, 0.f, 1.f);
-        const float px = a.x + t * dx - x, py = a.y + t * dy - y;
-        distance2 = std::min(distance2, px * px + py * py);
-    }
+		m_path.reset();
+		m_markerPositions.clear();
+		m_fillBoundingBox = updateShape(m_path);
+		updateMarkerPositions(m_markerPositions, state);
+	}
 
-    // open subpaths fill as if closed
-    void finish()
-    {
-        if(open) edge(current, start);
-        open = false;
-    }
+	namespace
+	{
 
-    static void traverse(void* closure, plutovg_path_command_t command, const plutovg_point_t* points, int npoints)
-    {
-        auto probe = static_cast<PointProbe*>(closure);
-        switch(command) {
-        case PLUTOVG_PATH_COMMAND_MOVE_TO:
-            probe->finish();
-            probe->start = probe->current = points[0];
-            break;
-        case PLUTOVG_PATH_COMMAND_LINE_TO:
-            probe->line(probe->current, points[0]);
-            probe->current = points[0];
-            probe->open = true;
-            break;
-        case PLUTOVG_PATH_COMMAND_CLOSE:
-            probe->line(probe->current, probe->start);
-            probe->current = probe->start;
-            probe->open = false;
-            break;
-        default:
-            break;
-        }
-    }
-};
+		struct PointProbe
+		{
+				float x = 0.f;
+				float y = 0.f;
+				int winding = 0;
+				int crossings = 0;
+				float distance2 = std::numeric_limits<float>::max();
+				plutovg_point_t start = {0.f, 0.f};
+				plutovg_point_t current = {0.f, 0.f};
+				bool open = false;
 
-} // namespace
+				void edge(const plutovg_point_t& a, const plutovg_point_t& b)
+				{
+					if((a.y <= y) != (b.y <= y))
+					{
+						const float side = (b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y);
+						if(a.y <= y)
+						{
+							if(side > 0.f)
+							{
+								++winding;
+								++crossings;
+							}
+						}
+						else if(side < 0.f)
+						{
+							--winding;
+							++crossings;
+						}
+					}
+				}
 
-bool SVGGeometryElement::containsPoint(float x, float y, PointerEvents events, float slop) const
-{
-    if(m_path.isNull() || m_path.isEmpty())
-        return false;
-    bool fill = false, stroke = false;
-    switch(events) {
-    case PointerEvents::None:
-        return false;
-    case PointerEvents::BoundingBox:
-        return fillBoundingBox().contains(x, y);
-    case PointerEvents::Fill:
-    case PointerEvents::VisibleFill:
-        fill = true;
-        break;
-    case PointerEvents::Stroke:
-    case PointerEvents::VisibleStroke:
-        stroke = true;
-        break;
-    case PointerEvents::Visible:
-    case PointerEvents::All:
-        fill = stroke = true;
-        break;
-    default:
-        fill = m_fillPainted;
-        stroke = m_strokePainted;
-        break;
-    }
+				void line(const plutovg_point_t& a, const plutovg_point_t& b)
+				{
+					edge(a, b);
 
-    if(!fill && !stroke)
-        return false;
-    PointProbe probe;
-    probe.x = x;
-    probe.y = y;
-    plutovg_path_traverse_flatten(m_path.data(), PointProbe::traverse, &probe);
-    probe.finish();
-    if(fill && (m_fill_rule == FillRule::EvenOdd ? (probe.crossings & 1) != 0 : probe.winding != 0))
-        return true;
-    const float reach = std::max(m_strokeData.lineWidth() / 2.f, slop);
-    return stroke && probe.distance2 <= reach * reach;
-}
+					const float dx = b.x - a.x;
+					const float dy = b.y - a.y;
+					const float length2 = dx * dx + dy * dy;
+					float t = length2 > 0.f ? ((x - a.x) * dx + (y - a.y) * dy) / length2 : 0.f;
+					t = std::clamp(t, 0.f, 1.f);
 
-void SVGGeometryElement::updateMarkerPositions(SVGMarkerPositionList& positions, const SVGLayoutState& state)
-{
-    if(m_path.isEmpty())
-        return;
-    auto markerStart = getMarker(state.marker_start());
-    auto markerMid = getMarker(state.marker_mid());
-    auto markerEnd = getMarker(state.marker_end());
-    if(markerStart == nullptr && markerMid == nullptr && markerEnd == nullptr) {
-        return;
-    }
+					const float px = a.x + t * dx - x;
+					const float py = a.y + t * dy - y;
+					distance2 = std::min(distance2, px * px + py * py);
+				}
 
-    Point origin;
-    Point startPoint;
-    Point inslopePoints[2];
-    Point outslopePoints[2];
+				// open subpaths fill as if closed
+				void finish()
+				{
+					if(open) edge(current, start);
+					open = false;
+				}
 
-    int index = 0;
-    std::array<Point, 3> points;
-    PathIterator it(m_path);
-    while(!it.isDone()) {
-        switch(it.currentSegment(points)) {
-        case PathCommand::MoveTo:
-            startPoint = points[0];
-            inslopePoints[0] = origin;
-            inslopePoints[1] = points[0];
-            origin = points[0];
-            break;
-        case PathCommand::LineTo:
-            inslopePoints[0] = origin;
-            inslopePoints[1] = points[0];
-            origin = points[0];
-            break;
-        case PathCommand::CubicTo:
-            inslopePoints[0] = points[1];
-            inslopePoints[1] = points[2];
-            origin = points[2];
-            break;
-        case PathCommand::Close:
-            inslopePoints[0] = origin;
-            inslopePoints[1] = points[0];
-            origin = startPoint;
-            startPoint = Point();
-            break;
-        }
+				static void traverse(void* closure, plutovg_path_command_t command, const plutovg_point_t* points, int npoints)
+				{
+					auto probe = static_cast<PointProbe*>(closure);
 
-        it.next();
+					switch(command)
+					{
+					case PLUTOVG_PATH_COMMAND_MOVE_TO:
+						probe->finish();
+						probe->start = probe->current = points[0];
+						break;
 
-        if(!it.isDone() && (markerStart || markerMid)) {
-            it.currentSegment(points);
-            outslopePoints[0] = origin;
-            outslopePoints[1] = points[0];
-            if(index == 0 && markerStart) {
-                auto slope = outslopePoints[1] - outslopePoints[0];
-                auto angle = 180.f * std::atan2(slope.y, slope.x) / PLUTOVG_PI;
-                const auto& orient = markerStart->orient();
-                if(orient.orientType() == SVGAngle::OrientType::AutoStartReverse)
-                    angle -= 180.f;
-                positions.emplace_back(markerStart, origin, angle);
-            }
+					case PLUTOVG_PATH_COMMAND_LINE_TO:
+						probe->line(probe->current, points[0]);
+						probe->current = points[0];
+						probe->open = true;
+						break;
 
-            if(index > 0 && markerMid) {
-                auto inslope = inslopePoints[1] - inslopePoints[0];
-                auto outslope = outslopePoints[1] - outslopePoints[0];
-                auto inangle = 180.f * std::atan2(inslope.y, inslope.x) / PLUTOVG_PI;
-                auto outangle = 180.f * std::atan2(outslope.y, outslope.x) / PLUTOVG_PI;
-                if(std::abs(inangle - outangle) > 180.f)
-                    inangle += 360.f;
-                auto angle = (inangle + outangle) * 0.5f;
-                positions.emplace_back(markerMid, origin, angle);
-            }
-        }
+					case PLUTOVG_PATH_COMMAND_CLOSE:
+						probe->line(probe->current, probe->start);
+						probe->current = probe->start;
+						probe->open = false;
+						break;
 
-        if(markerEnd && it.isDone()) {
-            auto slope = inslopePoints[1] - inslopePoints[0];
-            auto angle = 180.f * std::atan2(slope.y, slope.x) / PLUTOVG_PI;
-            positions.emplace_back(markerEnd, origin, angle);
-        }
+					default:
+						break;
+					}
+				}
+		};
 
-        index += 1;
-    }
-}
+	} // namespace
 
-void SVGGeometryElement::render(SVGRenderState& state) const
-{
-    if(!isRenderable())
-        return;
-    SVGBlendInfo blendInfo(this);
-    SVGRenderState newState(this, state, localTransform());
-    newState.beginGroup(blendInfo);
-    if(newState.mode() == SVGRenderMode::Clipping) {
-        newState->setColor(Color::White);
-        newState->fillPath(m_path, m_clip_rule, newState.currentTransform());
-    } else {
-        if(m_fill.applyPaint(newState))
-            newState->fillPath(m_path, m_fill_rule, newState.currentTransform());
-        if(m_stroke.applyPaint(newState)) {
-            newState->strokePath(m_path, m_strokeData, newState.currentTransform());
-        }
+	bool SVGGeometryElement::containsPoint(float x, float y, PointerEvents events, float slop) const
+	{
+		if(m_path.isNull() || m_path.isEmpty()) return false;
 
-        for(const auto& markerPosition : m_markerPositions) {
-            markerPosition.renderMarker(newState, m_strokeData.lineWidth());
-        }
-    }
+		bool fill = false;
+		bool stroke = false;
+		switch(events)
+		{
+		case PointerEvents::None:
+			return false;
 
-    newState.endGroup(blendInfo);
-}
+		case PointerEvents::BoundingBox:
+			return fillBoundingBox().contains(x, y);
 
-SVGLineElement::SVGLineElement(Document* document)
-    : SVGGeometryElement(document, ElementID::Line)
-    , m_x1(PropertyID::X1, LengthDirection::Horizontal, LengthNegativeMode::Allow)
-    , m_y1(PropertyID::Y1, LengthDirection::Vertical, LengthNegativeMode::Allow)
-    , m_x2(PropertyID::X2, LengthDirection::Horizontal, LengthNegativeMode::Allow)
-    , m_y2(PropertyID::Y2, LengthDirection::Vertical, LengthNegativeMode::Allow)
-{
-    addProperty(m_x1);
-    addProperty(m_y1);
-    addProperty(m_x2);
-    addProperty(m_y2);
-}
+		case PointerEvents::Fill:
+		case PointerEvents::VisibleFill:
+			fill = true;
+			break;
 
-Rect SVGLineElement::updateShape(Path& path)
-{
-    LengthContext lengthContext(this);
-    auto x1 = lengthContext.valueForLength(m_x1);
-    auto y1 = lengthContext.valueForLength(m_y1);
-    auto x2 = lengthContext.valueForLength(m_x2);
-    auto y2 = lengthContext.valueForLength(m_y2);
+		case PointerEvents::Stroke:
+		case PointerEvents::VisibleStroke:
+			stroke = true;
+			break;
 
-    path.moveTo(x1, y1);
-    path.lineTo(x2, y2);
-    return Rect(x1, y1, x2 - x1, y2 - y1);
-}
+		case PointerEvents::Visible:
+		case PointerEvents::All:
+			fill = stroke = true;
+			break;
 
-SVGRectElement::SVGRectElement(Document* document)
-    : SVGGeometryElement(document, ElementID::Rect)
-    , m_x(PropertyID::X, LengthDirection::Horizontal, LengthNegativeMode::Allow)
-    , m_y(PropertyID::Y, LengthDirection::Vertical, LengthNegativeMode::Allow)
-    , m_width(PropertyID::Width, LengthDirection::Horizontal, LengthNegativeMode::Forbid)
-    , m_height(PropertyID::Height, LengthDirection::Vertical, LengthNegativeMode::Forbid)
-    , m_rx(PropertyID::Rx, LengthDirection::Horizontal, LengthNegativeMode::Forbid)
-    , m_ry(PropertyID::Ry, LengthDirection::Vertical, LengthNegativeMode::Forbid)
-{
-    addProperty(m_x);
-    addProperty(m_y);
-    addProperty(m_width);
-    addProperty(m_height);
-    addProperty(m_rx);
-    addProperty(m_ry);
-}
+		default:
+			fill = m_fillPainted;
+			stroke = m_strokePainted;
+			break;
+		}
 
-Rect SVGRectElement::updateShape(Path& path)
-{
-    LengthContext lengthContext(this);
-    auto width = lengthContext.valueForLength(m_width);
-    auto height = lengthContext.valueForLength(m_height);
-    if(width <= 0.f || height <= 0.f) {
-        return Rect::Empty;
-    }
+		if(!fill && !stroke) return false;
 
-    auto x = lengthContext.valueForLength(m_x);
-    auto y = lengthContext.valueForLength(m_y);
+		PointProbe probe;
+		probe.x = x;
+		probe.y = y;
+		plutovg_path_traverse_flatten(m_path.data(), PointProbe::traverse, &probe);
+		probe.finish();
 
-    auto rx = lengthContext.valueForLength(m_rx);
-    auto ry = lengthContext.valueForLength(m_ry);
+		if(fill && (m_fill_rule == FillRule::EvenOdd ? (probe.crossings & 1) != 0 : probe.winding != 0)) return true;
 
-    if(rx <= 0.f) rx = ry;
-    if(ry <= 0.f) ry = rx;
+		const float reach = std::max(m_strokeData.lineWidth() / 2.f, slop);
+		return stroke && probe.distance2 <= reach * reach;
+	}
 
-    rx = std::min(rx, width / 2.f);
-    ry = std::min(ry, height / 2.f);
+	void SVGGeometryElement::updateMarkerPositions(SVGMarkerPositionList& positions, const SVGLayoutState& state)
+	{
+		if(m_path.isEmpty()) return;
 
-    path.addRoundRect(x, y, width, height, rx, ry);
-    return Rect(x, y, width, height);
-}
+		auto markerStart = getMarker(state.marker_start());
+		auto markerMid = getMarker(state.marker_mid());
+		auto markerEnd = getMarker(state.marker_end());
+		if(markerStart == nullptr && markerMid == nullptr && markerEnd == nullptr)
+		{
+			return;
+		}
 
-SVGEllipseElement::SVGEllipseElement(Document* document)
-    : SVGGeometryElement(document, ElementID::Ellipse)
-    , m_cx(PropertyID::Cx, LengthDirection::Horizontal, LengthNegativeMode::Allow)
-    , m_cy(PropertyID::Cy, LengthDirection::Vertical, LengthNegativeMode::Allow)
-    , m_rx(PropertyID::Rx, LengthDirection::Diagonal, LengthNegativeMode::Forbid)
-    , m_ry(PropertyID::Ry, LengthDirection::Diagonal, LengthNegativeMode::Forbid)
-{
-    addProperty(m_cx);
-    addProperty(m_cy);
-    addProperty(m_rx);
-    addProperty(m_ry);
-}
+		Point origin;
+		Point startPoint;
+		Point inslopePoints[2];
+		Point outslopePoints[2];
 
-Rect SVGEllipseElement::updateShape(Path& path)
-{
-    LengthContext lengthContext(this);
-    auto rx = lengthContext.valueForLength(m_rx);
-    auto ry = lengthContext.valueForLength(m_ry);
-    if(rx <= 0.f || ry <= 0.f) {
-        return Rect::Empty;
-    }
+		int index = 0;
+		std::array<Point, 3> points;
+		PathIterator it(m_path);
+		while(!it.isDone())
+		{
+			switch(it.currentSegment(points))
+			{
+			case PathCommand::MoveTo:
+				startPoint = points[0];
+				inslopePoints[0] = origin;
+				inslopePoints[1] = points[0];
+				origin = points[0];
+				break;
 
-    auto cx = lengthContext.valueForLength(m_cx);
-    auto cy = lengthContext.valueForLength(m_cy);
-    path.addEllipse(cx, cy, rx, ry);
-    return Rect(cx - rx, cy - ry, rx + rx, ry + ry);
-}
+			case PathCommand::LineTo:
+				inslopePoints[0] = origin;
+				inslopePoints[1] = points[0];
+				origin = points[0];
+				break;
 
-SVGCircleElement::SVGCircleElement(Document* document)
-    : SVGGeometryElement(document, ElementID::Circle)
-    , m_cx(PropertyID::Cx, LengthDirection::Horizontal, LengthNegativeMode::Allow)
-    , m_cy(PropertyID::Cy, LengthDirection::Vertical, LengthNegativeMode::Allow)
-    , m_r(PropertyID::R, LengthDirection::Diagonal, LengthNegativeMode::Forbid)
-{
-    addProperty(m_cx);
-    addProperty(m_cy);
-    addProperty(m_r);
-}
+			case PathCommand::CubicTo:
+				inslopePoints[0] = points[1];
+				inslopePoints[1] = points[2];
+				origin = points[2];
+				break;
 
-Rect SVGCircleElement::updateShape(Path& path)
-{
-    LengthContext lengthContext(this);
-    auto r = lengthContext.valueForLength(m_r);
-    if(r <= 0.f) {
-        return Rect::Empty;
-    }
+			case PathCommand::Close:
+				inslopePoints[0] = origin;
+				inslopePoints[1] = points[0];
+				origin = startPoint;
+				startPoint = Point();
+				break;
+			}
 
-    auto cx = lengthContext.valueForLength(m_cx);
-    auto cy = lengthContext.valueForLength(m_cy);
-    path.addEllipse(cx, cy, r, r);
-    return Rect(cx - r, cy - r, r + r, r + r);
-}
+			it.next();
 
-SVGPolyElement::SVGPolyElement(Document* document, ElementID id)
-    : SVGGeometryElement(document, id)
-    , m_points(PropertyID::Points)
-{
-    addProperty(m_points);
-}
+			if(!it.isDone() && (markerStart || markerMid))
+			{
+				it.currentSegment(points);
+				outslopePoints[0] = origin;
+				outslopePoints[1] = points[0];
 
-Rect SVGPolyElement::updateShape(Path& path)
-{
-    const auto& points = m_points.values();
-    if(points.empty()) {
-        return Rect::Empty;
-    }
+				if(index == 0 && markerStart)
+				{
+					auto slope = outslopePoints[1] - outslopePoints[0];
+					auto angle = 180.f * std::atan2(slope.y, slope.x) / PLUTOVG_PI;
+					const auto& orient = markerStart->orient();
+					if(orient.orientType() == SVGAngle::OrientType::AutoStartReverse) angle -= 180.f;
 
-    path.moveTo(points[0].x, points[0].y);
-    for(size_t i = 1; i < points.size(); i++) {
-        path.lineTo(points[i].x, points[i].y);
-    }
+					positions.emplace_back(markerStart, origin, angle);
+				}
 
-    if(id() == ElementID::Polygon)
-        path.close();
-    return path.boundingRect();
-}
+				if(index > 0 && markerMid)
+				{
+					auto inslope = inslopePoints[1] - inslopePoints[0];
+					auto outslope = outslopePoints[1] - outslopePoints[0];
+					auto inangle = 180.f * std::atan2(inslope.y, inslope.x) / PLUTOVG_PI;
+					auto outangle = 180.f * std::atan2(outslope.y, outslope.x) / PLUTOVG_PI;
+					if(std::abs(inangle - outangle) > 180.f) inangle += 360.f;
+					auto angle = (inangle + outangle) * 0.5f;
 
-SVGPathElement::SVGPathElement(Document* document)
-    : SVGGeometryElement(document, ElementID::Path)
-    , m_d(PropertyID::D)
-{
-    addProperty(m_d);
-}
+					positions.emplace_back(markerMid, origin, angle);
+				}
+			}
 
-Rect SVGPathElement::updateShape(Path& path)
-{
-    path = m_d.value();
-    return path.boundingRect();
-}
+			if(markerEnd && it.isDone())
+			{
+				auto slope = inslopePoints[1] - inslopePoints[0];
+				auto angle = 180.f * std::atan2(slope.y, slope.x) / PLUTOVG_PI;
+
+				positions.emplace_back(markerEnd, origin, angle);
+			}
+
+			index += 1;
+		}
+	}
+
+	void SVGGeometryElement::render(SVGRenderState& state) const
+	{
+		if(!isRenderable()) return;
+
+		SVGBlendInfo blendInfo(this);
+		SVGRenderState newState(this, state, localTransform());
+		newState.beginGroup(blendInfo);
+
+		if(newState.mode() == SVGRenderMode::Clipping)
+		{
+			newState->setColor(Color::White);
+			newState->fillPath(m_path, m_clip_rule, newState.currentTransform());
+		}
+		else
+		{
+			if(m_fill.applyPaint(newState)) newState->fillPath(m_path, m_fill_rule, newState.currentTransform());
+			if(m_stroke.applyPaint(newState))
+			{
+				newState->strokePath(m_path, m_strokeData, newState.currentTransform());
+			}
+
+			for(const auto& markerPosition : m_markerPositions)
+			{
+				markerPosition.renderMarker(newState, m_strokeData.lineWidth());
+			}
+		}
+
+		newState.endGroup(blendInfo);
+	}
+
+	SVGLineElement::SVGLineElement(Document* document)
+		: SVGGeometryElement(document, ElementID::Line),
+		  m_x1(PropertyID::X1, LengthDirection::Horizontal, LengthNegativeMode::Allow),
+		  m_y1(PropertyID::Y1, LengthDirection::Vertical, LengthNegativeMode::Allow),
+		  m_x2(PropertyID::X2, LengthDirection::Horizontal, LengthNegativeMode::Allow),
+		  m_y2(PropertyID::Y2, LengthDirection::Vertical, LengthNegativeMode::Allow)
+	{
+		addProperty(m_x1);
+		addProperty(m_y1);
+		addProperty(m_x2);
+		addProperty(m_y2);
+	}
+
+	Rect SVGLineElement::updateShape(Path& path)
+	{
+		LengthContext lengthContext(this);
+		auto x1 = lengthContext.valueForLength(m_x1);
+		auto y1 = lengthContext.valueForLength(m_y1);
+		auto x2 = lengthContext.valueForLength(m_x2);
+		auto y2 = lengthContext.valueForLength(m_y2);
+
+		path.moveTo(x1, y1);
+		path.lineTo(x2, y2);
+		return Rect(x1, y1, x2 - x1, y2 - y1);
+	}
+
+	SVGRectElement::SVGRectElement(Document* document)
+		: SVGGeometryElement(document, ElementID::Rect),
+		  m_x(PropertyID::X, LengthDirection::Horizontal, LengthNegativeMode::Allow),
+		  m_y(PropertyID::Y, LengthDirection::Vertical, LengthNegativeMode::Allow),
+		  m_width(PropertyID::Width, LengthDirection::Horizontal, LengthNegativeMode::Forbid),
+		  m_height(PropertyID::Height, LengthDirection::Vertical, LengthNegativeMode::Forbid),
+		  m_rx(PropertyID::Rx, LengthDirection::Horizontal, LengthNegativeMode::Forbid),
+		  m_ry(PropertyID::Ry, LengthDirection::Vertical, LengthNegativeMode::Forbid)
+	{
+		addProperty(m_x);
+		addProperty(m_y);
+		addProperty(m_width);
+		addProperty(m_height);
+		addProperty(m_rx);
+		addProperty(m_ry);
+	}
+
+	Rect SVGRectElement::updateShape(Path& path)
+	{
+		LengthContext lengthContext(this);
+		auto width = lengthContext.valueForLength(m_width);
+		auto height = lengthContext.valueForLength(m_height);
+		if(width <= 0.f || height <= 0.f)
+		{
+			return Rect::Empty;
+		}
+
+		auto x = lengthContext.valueForLength(m_x);
+		auto y = lengthContext.valueForLength(m_y);
+
+		auto rx = lengthContext.valueForLength(m_rx);
+		auto ry = lengthContext.valueForLength(m_ry);
+
+		if(rx <= 0.f) rx = ry;
+		if(ry <= 0.f) ry = rx;
+
+		rx = std::min(rx, width / 2.f);
+		ry = std::min(ry, height / 2.f);
+
+		path.addRoundRect(x, y, width, height, rx, ry);
+		return Rect(x, y, width, height);
+	}
+
+	SVGEllipseElement::SVGEllipseElement(Document* document)
+		: SVGGeometryElement(document, ElementID::Ellipse),
+		  m_cx(PropertyID::Cx, LengthDirection::Horizontal, LengthNegativeMode::Allow),
+		  m_cy(PropertyID::Cy, LengthDirection::Vertical, LengthNegativeMode::Allow),
+		  m_rx(PropertyID::Rx, LengthDirection::Diagonal, LengthNegativeMode::Forbid),
+		  m_ry(PropertyID::Ry, LengthDirection::Diagonal, LengthNegativeMode::Forbid)
+	{
+		addProperty(m_cx);
+		addProperty(m_cy);
+		addProperty(m_rx);
+		addProperty(m_ry);
+	}
+
+	Rect SVGEllipseElement::updateShape(Path& path)
+	{
+		LengthContext lengthContext(this);
+		auto rx = lengthContext.valueForLength(m_rx);
+		auto ry = lengthContext.valueForLength(m_ry);
+		if(rx <= 0.f || ry <= 0.f)
+		{
+			return Rect::Empty;
+		}
+
+		auto cx = lengthContext.valueForLength(m_cx);
+		auto cy = lengthContext.valueForLength(m_cy);
+
+		path.addEllipse(cx, cy, rx, ry);
+		return Rect(cx - rx, cy - ry, rx + rx, ry + ry);
+	}
+
+	SVGCircleElement::SVGCircleElement(Document* document)
+		: SVGGeometryElement(document, ElementID::Circle),
+		  m_cx(PropertyID::Cx, LengthDirection::Horizontal, LengthNegativeMode::Allow),
+		  m_cy(PropertyID::Cy, LengthDirection::Vertical, LengthNegativeMode::Allow),
+		  m_r(PropertyID::R, LengthDirection::Diagonal, LengthNegativeMode::Forbid)
+	{
+		addProperty(m_cx);
+		addProperty(m_cy);
+		addProperty(m_r);
+	}
+
+	Rect SVGCircleElement::updateShape(Path& path)
+	{
+		LengthContext lengthContext(this);
+		auto r = lengthContext.valueForLength(m_r);
+		if(r <= 0.f)
+		{
+			return Rect::Empty;
+		}
+
+		auto cx = lengthContext.valueForLength(m_cx);
+		auto cy = lengthContext.valueForLength(m_cy);
+
+		path.addEllipse(cx, cy, r, r);
+		return Rect(cx - r, cy - r, r + r, r + r);
+	}
+
+	SVGPolyElement::SVGPolyElement(Document* document, ElementID id) : SVGGeometryElement(document, id), m_points(PropertyID::Points)
+	{
+		addProperty(m_points);
+	}
+
+	Rect SVGPolyElement::updateShape(Path& path)
+	{
+		const auto& points = m_points.values();
+		if(points.empty())
+		{
+			return Rect::Empty;
+		}
+
+		path.moveTo(points[0].x, points[0].y);
+		for(size_t i = 1; i < points.size(); i++)
+		{
+			path.lineTo(points[i].x, points[i].y);
+		}
+
+		if(id() == ElementID::Polygon) path.close();
+		return path.boundingRect();
+	}
+
+	SVGPathElement::SVGPathElement(Document* document) : SVGGeometryElement(document, ElementID::Path), m_d(PropertyID::D)
+	{
+		addProperty(m_d);
+	}
+
+	Rect SVGPathElement::updateShape(Path& path)
+	{
+		path = m_d.value();
+		return path.boundingRect();
+	}
 
 } // namespace yurba::svg
