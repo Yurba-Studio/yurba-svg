@@ -1,6 +1,6 @@
-#include "svglayoutstate.h"
-#include "svgelement.h"
-#include "svgparserutils.h"
+#include "layout_state.h"
+#include "element.h"
+#include "parser_utils.h"
 
 #include <optional>
 

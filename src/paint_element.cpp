@@ -1,6 +1,6 @@
-#include "svgpaintelement.h"
-#include "svglayoutstate.h"
-#include "svgrenderstate.h"
+#include "paint_element.h"
+#include "layout_state.h"
+#include "render_state.h"
 
 #include <cmath>
 #include <set>

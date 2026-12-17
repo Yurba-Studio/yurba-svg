@@ -1,6 +1,6 @@
-#include "svggeometryelement.h"
-#include "svglayoutstate.h"
-#include "svgrenderstate.h"
+#include "geometry_element.h"
+#include "layout_state.h"
+#include "render_state.h"
 
 #include <algorithm>
 #include <cmath>

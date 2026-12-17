@@ -25,14 +25,14 @@ endif()
 add_library(yurba-svg STATIC
     src/graphics.cpp
     src/svg.cpp
-    src/svgelement.cpp
-    src/svggeometryelement.cpp
-    src/svglayoutstate.cpp
-    src/svgpaintelement.cpp
-    src/svgparser.cpp
-    src/svgproperty.cpp
-    src/svgrenderstate.cpp
-    src/svgtextelement.cpp
+    src/element.cpp
+    src/geometry_element.cpp
+    src/layout_state.cpp
+    src/paint_element.cpp
+    src/parser.cpp
+    src/property.cpp
+    src/render_state.cpp
+    src/text_element.cpp
 )
 target_include_directories(yurba-svg PUBLIC include PRIVATE src)
 target_compile_definitions(yurba-svg PRIVATE YURBA_SVG_DISABLE_EXTERNAL_RESOURCES _CRT_SECURE_NO_WARNINGS NOMINMAX)

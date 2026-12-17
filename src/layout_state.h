@@ -1,7 +1,7 @@
 #ifndef YURBA_SVG_SVGLAYOUTSTATE_H
 #define YURBA_SVG_SVGLAYOUTSTATE_H
 
-#include "svgproperty.h"
+#include "property.h"
 
 namespace yurba::svg {
 

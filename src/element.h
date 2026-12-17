@@ -2,7 +2,7 @@
 #define YURBA_SVG_SVGELEMENT_H
 
 #include <yurba/svg/svg.h>
-#include "svgproperty.h"
+#include "property.h"
 
 #include <string>
 #include <forward_list>

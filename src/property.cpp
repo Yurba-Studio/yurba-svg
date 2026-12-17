@@ -1,6 +1,6 @@
-#include "svgproperty.h"
-#include "svgelement.h"
-#include "svgparserutils.h"
+#include "property.h"
+#include "element.h"
+#include "parser_utils.h"
 
 #include <cassert>
 

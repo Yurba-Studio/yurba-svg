@@ -1,7 +1,7 @@
-#include "svgtextelement.h"
-#include "svggeometryelement.h"
-#include "svglayoutstate.h"
-#include "svgrenderstate.h"
+#include "text_element.h"
+#include "geometry_element.h"
+#include "layout_state.h"
+#include "render_state.h"
 
 #include <cassert>
 #include <cmath>

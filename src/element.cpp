@@ -1,10 +1,10 @@
-#include "svgelement.h"
-#include "svgpaintelement.h"
-#include "svggeometryelement.h"
-#include "svgtextelement.h"
-#include "svgproperty.h"
-#include "svglayoutstate.h"
-#include "svgrenderstate.h"
+#include "element.h"
+#include "paint_element.h"
+#include "geometry_element.h"
+#include "text_element.h"
+#include "property.h"
+#include "layout_state.h"
+#include "render_state.h"
 
 #include <algorithm>
 #include <cassert>

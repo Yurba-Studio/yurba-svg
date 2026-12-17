@@ -4,14 +4,14 @@
 
 ```
 include/yurba/svg/svg.h     the whole public API
-src/svgparser.cpp           markup and CSS into elements; building without markup
-src/svgproperty.*           attribute values: lengths, paints, transforms, paths
-src/svglayoutstate.*        the cascade: presentation attributes, style sheets, inheritance
-src/svgelement.*            elements, layout, hit testing, clip paths, masks, markers, filters
-src/svggeometryelement.*    shapes and paths, the outline hit test
-src/svgpaintelement.*       gradients and patterns
-src/svgtextelement.*        text, <tspan>, <textPath>
-src/svgrenderstate.*        the state passed down while drawing
+src/parser.cpp              markup and CSS into elements; building without markup
+src/property.*              attribute values: lengths, paints, transforms, paths
+src/layout_state.*          the cascade: presentation attributes, style sheets, inheritance
+src/element.*               elements, layout, hit testing, clip paths, masks, markers, filters
+src/geometry_element.*      shapes and paths, the outline hit test
+src/paint_element.*         gradients and patterns
+src/text_element.*          text, <tspan>, <textPath>
+src/render_state.*          the state passed down while drawing
 src/graphics.*              Canvas over plutovg, paths, fonts, the recording canvas
 src/svg.cpp                 Document, Element, Bitmap, Matrix: the public classes
 third_party/plutovg/        the rasterizer
@@ -19,7 +19,7 @@ third_party/plutovg/        the rasterizer
 
 ## From markup to pixels
 
-1. **Parse**: `svgparser.cpp` builds the element tree and collects `<style>` text. Building from elements makes the
+1. **Parse**: `parser.cpp` builds the element tree and collects `<style>` text. Building from elements makes the
    same tree without the parser.
 2. **Style**: style sheets, then `style` attributes, are matched against the tree; presentation attributes come
    below them. Inherited values are resolved per element.

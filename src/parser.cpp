@@ -1,6 +1,6 @@
 #include <yurba/svg/svg.h>
-#include "svgelement.h"
-#include "svgparserutils.h"
+#include "element.h"
+#include "parser_utils.h"
 
 #include <cassert>
 

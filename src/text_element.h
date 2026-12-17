@@ -1,7 +1,7 @@
 #ifndef YURBA_SVG_SVGTEXTELEMENT_H
 #define YURBA_SVG_SVGTEXTELEMENT_H
 
-#include "svgelement.h"
+#include "element.h"
 
 #include <optional>
 

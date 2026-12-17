@@ -1,7 +1,7 @@
 #include <yurba/svg/svg.h>
-#include "svgelement.h"
-#include "svgrenderstate.h"
-#include "svggeometryelement.h"
+#include "element.h"
+#include "render_state.h"
+#include "geometry_element.h"
 
 #include <cstring>
 #include <fstream>

@@ -1,7 +1,7 @@
 #ifndef YURBA_SVG_SVGRENDERSTATE_H
 #define YURBA_SVG_SVGRENDERSTATE_H
 
-#include "svgelement.h"
+#include "element.h"
 
 namespace yurba::svg {
 
