@@ -26,11 +26,14 @@ add_library(yurba-svg STATIC
     src/graphics.cpp
     src/svg.cpp
     src/element.cpp
+    src/filter_element.cpp
+    src/filter_image.cpp
     src/geometry_element.cpp
     src/layout_state.cpp
     src/paint_element.cpp
     src/parser.cpp
     src/property.cpp
+    src/record.cpp
     src/render_state.cpp
     src/text_element.cpp
 )
@@ -42,9 +45,20 @@ if(MSVC)
     target_compile_options(yurba-svg PRIVATE /wd4244 /wd4267 /wd4305 /wd4018 /wd4146)
 endif()
 
+# Draws a recording with YurbaDisplay. It is compiled into the target that links it, which brings YurbaDisplay, so
+# yurba-svg builds without it.
+add_library(yurba-svg-draw INTERFACE)
+target_sources(yurba-svg-draw INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/draw/filter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/draw/replay.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/draw/shapes.cpp
+)
+target_link_libraries(yurba-svg-draw INTERFACE yurba-svg yurba-display-draw)
+target_compile_features(yurba-svg-draw INTERFACE cxx_std_20)
+
 if(PROJECT_IS_TOP_LEVEL)
     get_filename_component(YS_PRESET ${CMAKE_BINARY_DIR} NAME)
-    set(YS_TARGETS yurba-svg plutovg)
+    set(YS_TARGETS yurba-svg plutovg yurba-svg-draw)
 
     add_executable(svg_test tests/svg_test.cpp)
     target_link_libraries(svg_test PRIVATE yurba-svg)
@@ -58,6 +72,16 @@ if(PROJECT_IS_TOP_LEVEL)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} $<TARGET_FILE_DIR:svg_test>
         VERBATIM)
 
+    # the drawing test, with YurbaDisplay's build of the same preset next to this project
+    set(YS_DISPLAY ${CMAKE_SOURCE_DIR}/../YurbaDisplay/build/${YS_PRESET}/YurbaDisplayConfig.cmake)
+    if(WIN32 AND EXISTS ${YS_DISPLAY})
+        include(${YS_DISPLAY})
+        add_executable(svg_draw_test tests/svg_draw_test.cpp)
+        target_link_libraries(svg_draw_test PRIVATE yurba-svg-draw)
+        target_compile_definitions(svg_draw_test PRIVATE NOMINMAX)
+        set_target_properties(svg_draw_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/dist/${YS_PRESET})
+    endif()
+
     # find_package(YurbaSVG CONFIG PATHS <this folder>/build/<preset>). yurba_libs and YURBA_IMPORTED_LIBS are what
     # yurba_require of the Yurba projects builds and relinks by.
     export(TARGETS ${YS_TARGETS} FILE ${CMAKE_BINARY_DIR}/YurbaSVGTargets.cmake)
@@ -65,7 +89,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_dependencies(yurba_libs ${YS_TARGETS})
     set(_config "include_guard(GLOBAL)\ninclude(\"\${CMAKE_CURRENT_LIST_DIR}/YurbaSVGTargets.cmake\")\n")
     string(APPEND _config "set_property(GLOBAL APPEND PROPERTY YURBA_IMPORTED_LIBS")
-    foreach(t ${YS_TARGETS})
+    foreach(t yurba-svg plutovg)
         string(APPEND _config " \"$<TARGET_LINKER_FILE:${t}>\"")
     endforeach()
     string(APPEND _config ")\n")

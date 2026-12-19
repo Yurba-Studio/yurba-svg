@@ -408,6 +408,8 @@ namespace yurba::svg
 		Close = PLUTOVG_PATH_COMMAND_CLOSE
 	};
 
+	class Font;
+
 	class Path
 	{
 		public:
@@ -447,6 +449,8 @@ namespace yurba::svg
 			plutovg_path_t* data() const { return m_data; }
 
 			bool parse(const char* data, size_t length);
+
+			void addText(const std::u32string_view& text, const Font& font, const Point& origin);
 
 		private:
 			plutovg_path_t* release();
@@ -615,6 +619,13 @@ namespace yurba::svg
 
 	class Bitmap;
 
+	// An <image>'s pixels, and the same for recordings, which keep them after the element is gone.
+	struct Picture
+	{
+			std::shared_ptr<const Bitmap> bitmap;
+			std::shared_ptr<const record::Image> recorded;
+	};
+
 	class Canvas
 	{
 		public:
@@ -623,7 +634,7 @@ namespace yurba::svg
 			static std::shared_ptr<Canvas> create(const Rect& extents);
 
 			// records commands instead of drawing; under a RecordingScope, create() records too
-			static std::shared_ptr<Canvas> createRecording(float width, float height);
+			static std::shared_ptr<Canvas> createRecording(const Rect& extents);
 
 			struct RecordingScope
 			{
@@ -633,9 +644,12 @@ namespace yurba::svg
 
 			bool recording() const { return m_record != nullptr; }
 
-			void markUnsupported();
-
 			std::shared_ptr<record::List> takeRecord() { return std::move(m_record); }
+
+			// recording only: what was drawn so far through the filter
+			void applyFilter(std::shared_ptr<const record::Filter> filter);
+			// recording only: content repeated as tiles of this size
+			void setPattern(Canvas& content, const Size& tile, float opacity, const Transform& transform);
 
 			void setColor(const Color& color);
 			void setColor(float r, float g, float b, float a);
@@ -655,7 +669,7 @@ namespace yurba::svg
 			void clipPath(const Path& path, FillRule clipRule, const Transform& transform);
 			void clipRect(const Rect& rect, FillRule clipRule, const Transform& transform);
 
-			void drawImage(const Bitmap& image, const Rect& dstRect, const Rect& srcRect, const Transform& transform);
+			void drawImage(const Picture& picture, const Rect& dstRect, const Rect& srcRect, const Transform& transform);
 			void blendCanvas(const Canvas& canvas, BlendMode blendMode, float opacity);
 
 			void save();
@@ -686,13 +700,14 @@ namespace yurba::svg
 			{
 			};
 
-			Canvas(RecordingTag, int width, int height);
+			Canvas(RecordingTag, const Rect& extents);
 			record::Command& addCommand(int type, const Transform* transform);
 			void setPath(record::Command& command, const Path& path);
+			void addCounts(const record::List& list);
 			std::shared_ptr<record::List> m_record;
 			std::shared_ptr<record::Paint> m_paint;
-			int m_recordWidth = 0;
-			int m_recordHeight = 0;
+			Rect m_recordExtents;
+			bool m_luminance = false;
 			plutovg_surface_t* m_surface;
 			plutovg_canvas_t* m_canvas;
 			plutovg_matrix_t m_translation;

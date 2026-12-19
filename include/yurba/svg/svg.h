@@ -2,6 +2,8 @@
 #ifndef YURBA_SVG_H
 #define YURBA_SVG_H
 
+#include <yurba/svg/record.h>
+
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -20,72 +22,6 @@ namespace yurba::svg
 	bool addFontFaceFromFile(const std::string& family, bool bold, bool italic, const std::string& filename);
 	bool addFontFaceFromData(const std::string& family, bool bold, bool italic, const void* data, size_t length, DestroyFunc destroy,
 	                         void* closure);
-
-	// Drawing commands for a renderer of your own. Masks, patterns, filters, text and images can't be recorded: they set
-	// List::unsupported, and the document has to be drawn with render() instead.
-	namespace record
-	{
-
-		struct List;
-
-		struct Paint
-		{
-				enum Type : uint8_t
-				{
-					Color,
-					Linear,
-					Radial
-				};
-
-				Type type = Color;
-				uint8_t spread = 0;                   // 0 pad, 1 reflect, 2 repeat
-				float color[4] = {0, 0, 0, 1};        // r g b a, not premultiplied
-				float values[5] = {0, 0, 0, 0, 0};    // linear: x1 y1 x2 y2; radial: cx cy r fx fy
-				float matrix[6] = {1, 0, 0, 1, 0, 0}; // gradient transform, applied inside the command's
-				std::vector<float> stops;             // offset r g b a per stop
-				mutable std::shared_ptr<void> cache;  // free for the renderer to use
-		};
-
-		struct Command
-		{
-				enum Type : uint8_t
-				{
-					Fill,
-					Stroke,
-					ClipPath,
-					ClipRect,
-					Save,
-					Restore,
-					Group
-				};
-
-				Type type = Fill;
-				uint8_t rule = 0;                     // 0 nonzero, 1 evenodd
-				uint8_t cap = 0;                      // 0 butt, 1 round, 2 square
-				uint8_t join = 0;                     // 0 miter, 1 round, 2 bevel
-				float matrix[6] = {1, 0, 0, 1, 0, 0}; // a b c d e f
-				std::vector<uint8_t> verbs;           // 0 move (1 point), 1 line (1), 2 cubic (3), 3 close (0)
-				std::vector<float> points;            // x y of each point
-				float rect[4] = {0, 0, 0, 0};         // ClipRect: x y w h
-				std::shared_ptr<const Paint> paint;
-				float width = 1;
-				float miter = 4;
-				float dashOffset = 0;
-				std::vector<float> dashes;
-				std::shared_ptr<const List> group; // Group: drawn into a layer, then with opacity
-				float opacity = 1;
-				mutable std::shared_ptr<void> cache; // free for the renderer to use
-		};
-
-		struct List
-		{
-				std::vector<Command> commands;
-				bool unsupported = false;
-				size_t points = 0; // points in all paths, groups included
-				size_t count = 0;  // commands, groups included
-		};
-
-	} // namespace record
 
 	class Bitmap
 	{

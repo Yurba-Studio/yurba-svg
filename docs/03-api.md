@@ -51,22 +51,42 @@ Premultiplied ARGB, 32 bits a pixel.
 
 ## Recording
 
-`Document::record()` returns a `record::List`; each call records the document anew.
+`Document::record()` returns a `record::List` (`yurba/svg/record.h`); each call records the document anew.
 
 | `record::Command` field | Meaning |
 | --- | --- |
-| `type` | `Fill`, `Stroke`, `ClipPath`, `ClipRect`, `Save`, `Restore`, `Group` |
+| `type` | `Fill`, `Stroke`, `ClipPath`, `ClipRect`, `Save`, `Restore`, `Group`, `DrawImage`, `ApplyMask`, `ApplyFilter` |
 | `matrix` | `a b c d e f`, from the path's units to document units |
 | `verbs`, `points` | The path: `0` move (1 point), `1` line (1), `2` cubic (3), `3` close (0); `x y` per point |
 | `rule` | `0` nonzero, `1` evenodd: fills and clips |
-| `paint` | `record::Paint`: `Color` (straight RGBA), `Linear` (`x1 y1 x2 y2`), `Radial` (`cx cy r fx fy`); gradient `stops` as `offset r g b a`, its own `matrix`, `spread` `0` pad, `1` reflect, `2` repeat |
+| `paint` | `record::Paint`: `Color` (straight RGBA), `Linear` (`x1 y1 x2 y2`), `Radial` (`cx cy r fx fy`), `Pattern` (the size of a tile, its drawing in `tile`, `opacity`); gradient `stops` as `offset r g b a`, its own `matrix`, `spread` `0` pad, `1` reflect, `2` repeat |
 | `width`, `cap`, `join`, `miter`, `dashes`, `dashOffset` | The stroke |
-| `rect` | `ClipRect`: `x y w h` |
+| `rect` | `ClipRect`, `DrawImage`: `x y w h`; `Group`: where it shows, in document units |
 | `group`, `opacity` | `Group`: a nested list drawn into a layer, then with the opacity |
+| `group`, `luminance` | `ApplyMask`: what the list drew so far is multiplied by the alpha of this nested list, with `luminance` by its luminance too |
+| `image`, `source` | `DrawImage`: premultiplied ARGB pixels and the part of them to draw |
+| `filter` | `ApplyFilter`: what the list drew so far goes through these steps |
 | `cache` | Free for the renderer (a built geometry or brush) |
 
-`List::unsupported` is set when the document has text, images, patterns, masks or filters: the list then misses them,
-and the document should be drawn with `render()`. `List::points` and `List::count` give its size, groups included.
+Text is recorded as the paths of its glyphs. Masks and filters come after the drawing commands of their list.
+`List::points` and `List::count` give its size, groups and tiles included.
+
+A `record::Filter` is a list of steps: each makes an image from `SourceGraphic`, `SourceAlpha` or earlier steps, and
+the last one is the result. `feDropShadow` becomes a blur, an offset, a flood and two composites.
+
+| Function | What it does |
+| --- | --- |
+| `record::serialize(list)` | The list as bytes, its images included, each once. |
+| `record::parse(data, size, maxCommands, maxPoints)` | The list again; null for damaged bytes and for a list over the limits. |
+
+## Drawing with YurbaDisplay
+
+Header `yurba/svg/draw.h`, target `yurba-svg-draw`.
+
+| Function | What it does |
+| --- | --- |
+| `isDrawable(list)` | The list has something to draw, at most 4000 commands and 60000 points. |
+| `drawList(context, list, toTarget, width, height)` | Draws what is inside `0 0 width height` of document units. `toTarget` takes them to the context's pixels. Several threads may draw one list at once. |
 
 ## Building from elements
 

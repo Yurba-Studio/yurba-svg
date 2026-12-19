@@ -5,4 +5,4 @@
 - [API](03-api.md): `Document`, `Element`, `Bitmap`, `Matrix`, `Box`, recording, building from elements,
   `<foreignObject>`, fonts
 - [Architecture](04-architecture.md): the source layout, from markup to pixels, recording, threads
-- [Testing](05-testing.md): what `svg_test` checks
+- [Testing](05-testing.md): what `svg_test` and `svg_draw_test` check

@@ -21,6 +21,56 @@ static uint32_t pixel(const Bitmap& bitmap, int x, int y)
 	return v;
 }
 
+// what the commands of a document with a mask, a pattern, text and a filter hold, also after serialize() and parse()
+static void recordings()
+{
+	auto doc = Document::loadFromData(R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+        <mask id="m"><rect width="50" height="50" fill="#fff"/></mask>
+        <pattern id="p" width="10" height="20" patternUnits="userSpaceOnUse"><rect width="5" height="5"/></pattern>
+        <filter id="f"><feOffset dx="4"/><feDropShadow stdDeviation="2"/></filter>
+        <rect width="80" height="80" fill="url(#p)" mask="url(#m)"/><rect width="10" height="10" filter="url(#f)"/></svg>)svg");
+	auto list = doc ? doc->record() : nullptr;
+	if(!list) return check(false, "record effects");
+
+	const std::string bytes = record::serialize(*list);
+	for(const auto& l : {list, record::parse(bytes.data(), bytes.size(), 1000, 1000)})
+	{
+		bool mask = false;
+		bool pattern = false;
+		size_t steps = 0;
+		for(const auto& c : l ? l->commands : std::vector<record::Command>{})
+		{
+			if(c.type != record::Command::Group) continue;
+
+			for(const auto& g : c.group->commands)
+			{
+				mask = mask || (g.type == record::Command::ApplyMask && g.luminance && !g.group->commands.empty());
+				pattern = pattern || (g.paint && g.paint->type == record::Paint::Pattern && g.paint->values[0] == 10 &&
+				                      g.paint->values[1] == 20 && !g.paint->tile->commands.empty());
+				if(g.type == record::Command::ApplyFilter) steps = g.filter->steps.size();
+			}
+		}
+
+		check(mask && pattern && steps == 6, l == list ? "record effects" : "parse effects");
+	}
+
+	bool refused = true;
+	for(size_t size = 0; size < bytes.size(); ++size)
+		refused = refused && !record::parse(bytes.data(), size, 1000, 1000);
+
+	check(refused, "parse refuses cut bytes");
+	check(!record::parse(bytes.data(), bytes.size(), 2, 1000) && !record::parse(bytes.data(), bytes.size(), 1000, 4),
+	      "parse keeps the limits");
+
+	// no damaged byte may crash it
+	for(size_t i = 0; i < bytes.size(); ++i)
+	{
+		std::string damaged = bytes;
+		damaged[i] = static_cast<char>(damaged[i] ^ 0xff);
+		record::parse(damaged.data(), damaged.size(), 1000, 1000);
+	}
+}
+
 int main()
 {
 	const char* square = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">
@@ -44,7 +94,7 @@ int main()
 			red = c.paint && c.paint->color[0] == 1.f && c.paint->color[1] == 0.f;
 		}
 
-		check(list && !list->unsupported && fills == 1 && red, "record");
+		check(list && fills == 1 && red, "record");
 
 		check(doc->elementFromPoint(15, 5).getAttribute("id") == "r", "hit inside");
 		check(!doc->elementFromPoint(5, 5), "hit outside");
@@ -88,6 +138,8 @@ int main()
 	float bx = 0;
 	float by = 0;
 	check(blurred && blurred->getElementById("r").filter(bx, by) == Element::Filter::Blur && bx == 2 && by == 3, "filter");
+
+	recordings();
 
 	std::printf("%s\n", failures ? "failed" : "all passed");
 	return failures;

@@ -3,17 +3,23 @@
 ## Source layout
 
 ```
-include/yurba/svg/svg.h     the whole public API
+include/yurba/svg/svg.h     Document, Element, Bitmap
+include/yurba/svg/record.h  the recording
+include/yurba/svg/draw.h    drawing a recording with YurbaDisplay
 src/parser.cpp              markup and CSS into elements; building without markup
 src/property.*              attribute values: lengths, paints, transforms, paths
 src/layout_state.*          the cascade: presentation attributes, style sheets, inheritance
-src/element.*               elements, layout, hit testing, clip paths, masks, markers, filters
+src/element.*               elements, layout, hit testing, clip paths, masks, markers
+src/filter_element.cpp      a <filter> element into steps
+src/filter_image.*          the steps on pixels
 src/geometry_element.*      shapes and paths, the outline hit test
 src/paint_element.*         gradients and patterns
 src/text_element.*          text, <tspan>, <textPath>
 src/render_state.*          the state passed down while drawing
 src/graphics.*              Canvas over plutovg, paths, fonts, the recording canvas
+src/record.cpp              a recording to bytes and back
 src/svg.cpp                 Document, Element, Bitmap, Matrix: the public classes
+src/draw/                   yurba-svg-draw: shapes (paths, paints, images), filter (the steps as effects), replay
 third_party/plutovg/        the rasterizer
 ```
 
@@ -31,13 +37,25 @@ third_party/plutovg/        the rasterizer
 ## Recording
 
 `record()` runs the render step with canvases that keep their calls instead of drawing. A layer becomes a `Group`
-command with its own list. Calls that need pixels (text, images, patterns, masks, filters) mark the list
-unsupported. Each call records anew; keep the list while the document doesn't change.
+command with its own list, a mask or a complex clip an `ApplyMask`, a filter an `ApplyFilter`, a pattern's tile a list in
+the paint. Each call records anew; keep the list while the document doesn't change.
+
+## Drawing a recording
+
+`drawList()` replays the commands on a `display::draw::context`:
+
+- Paths, images and pattern tiles are made once and kept in the `cache` fields.
+- A mask of one opaque shape (white, if its luminance counts) becomes a clip.
+- Any other mask, and every filter, draws its group into an offscreen bitmap of the part that shows, and the steps run
+  as effects on it. A group drawn for the second time with the same scale is kept as a bitmap of up to 4 million pixels;
+  until then, and above that size, it is drawn at every repaint.
+- A pattern's tile is drawn at the size it shows at and repeated by the paint.
 
 ## Filters
 
-Filters run on premultiplied ARGB pixels of the element's layer, in sRGB or linearRGB (`color-interpolation-filters`).
-`feGaussianBlur` uses three box blurs above a deviation of 2 pixels and a real kernel below. `feTurbulence`,
+`filter_element.cpp` turns the primitives into the steps of a `record::Filter`; `filter_image.cpp` runs them for bitmaps
+and `src/draw/filter.cpp` for drawing. They run on premultiplied ARGB pixels of the element's layer, in sRGB or linearRGB (`color-interpolation-filters`).
+For bitmaps `feGaussianBlur` uses three box blurs above a deviation of 2 pixels and a real kernel below. `feTurbulence`,
 `feImage` and the lighting primitives pass their input through.
 
 ## Threads

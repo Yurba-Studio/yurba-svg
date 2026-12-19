@@ -21,8 +21,10 @@ bitmap.writeToPng("icon.png");
   selectors; a bitmap of the whole document or of one element.
 - **Filters**: `feGaussianBlur`, `feColorMatrix`, `feComponentTransfer`, `feOffset`, `feFlood`, `feBlend`,
   `feComposite`, `feMerge`, `feMorphology`, `feDropShadow`.
-- **Recording**: the document as a list of fills, strokes, clips and groups with their paths and paints, for a GPU
-  renderer to draw at any scale. The list says when it holds something only the bitmap renderer can draw.
+- **Recording**: the document as a list of fills, strokes, images, clips, masks, filters and groups with their paths and
+  paints, for a GPU renderer to draw at any scale. The list turns into bytes and back, for another process.
+- **Drawing on the GPU**: `yurba-svg-draw` draws a recording with
+  [YurbaDisplay](https://github.com/Yurba-Studio/yurba-display) on Direct3D 11, Direct3D 12 or Vulkan.
 - **Building from elements**: a document made of elements, attributes and text you add one by one, with the same
   cascade as parsed markup.
 - **Hosting `<foreignObject>`**: its box, clip path, opacity and blur, so the host draws the content inside.

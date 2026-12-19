@@ -637,7 +637,7 @@ namespace yurba::svg
 	std::shared_ptr<const record::List> Document::record() const
 	{
 		auto root = rootElement(true);
-		auto canvas = Canvas::createRecording(root->intrinsicWidth(), root->intrinsicHeight());
+		auto canvas = Canvas::createRecording(Rect(0, 0, root->intrinsicWidth(), root->intrinsicHeight()));
 		{
 			Canvas::RecordingScope scope;
 			SVGRenderState state(nullptr, nullptr, Matrix(), SVGRenderMode::Painting, canvas);

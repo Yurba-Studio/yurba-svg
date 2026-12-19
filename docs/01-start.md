@@ -46,9 +46,6 @@ are the document's own: scale them by your target size over `width()` and `heigh
 
 ```cpp
 auto list = doc->record();
-if(!list || list->unsupported) {
-    // text, an image, a pattern, a mask or a filter: draw renderToBitmap() instead
-}
 for(const svg::record::Command& c : list->commands) {
     switch(c.type) {
     case svg::record::Command::Fill:     /* path from c.verbs and c.points, c.matrix, c.paint, c.rule */ break;
@@ -58,8 +55,26 @@ for(const svg::record::Command& c : list->commands) {
     case svg::record::Command::Save:     /* push the clip */ break;
     case svg::record::Command::Restore:  /* pop it */ break;
     case svg::record::Command::Group:    /* draw *c.group into a layer, then the layer with c.opacity */ break;
+    case svg::record::Command::DrawImage:   /* the part c.source of *c.image into c.rect */ break;
+    case svg::record::Command::ApplyMask:   /* the layer so far times the alpha of *c.group */ break;
+    case svg::record::Command::ApplyFilter: /* the layer so far through *c.filter */ break;
     }
 }
 ```
+
+With YurbaDisplay, `yurba-svg-draw` does this. `context` is a `yurba::display::draw::context` between `begin_draw()` and
+`end_draw()`:
+
+```cpp
+#include <yurba/svg/draw.h>
+
+auto list = doc->record();
+if(list && svg::isDrawable(*list)) {
+    auto toTarget = yurba::display::draw::matrix::scale(2, 2);
+    svg::drawList(context, *list, toTarget, doc->width(), doc->height());
+}
+```
+
+Keep the list while the document doesn't change: what the drawing makes of it is kept in it.
 
 Next: [Building](02-building.md).

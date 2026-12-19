@@ -479,8 +479,6 @@ namespace yurba::svg
 
 			const SVGPreserveAspectRatio& preserveAspectRatio() const { return m_preserveAspectRatio; }
 
-			const Bitmap& image() const { return m_image; }
-
 			Rect fillBoundingBox() const final;
 			Rect strokeBoundingBox() const final;
 			void render(SVGRenderState& state) const final;
@@ -492,7 +490,7 @@ namespace yurba::svg
 			SVGLength m_width;
 			SVGLength m_height;
 			SVGPreserveAspectRatio m_preserveAspectRatio;
-			Bitmap m_image;
+			Picture m_picture;
 	};
 
 	// draws nothing; the host draws the content

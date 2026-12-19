@@ -295,8 +295,10 @@ namespace yurba::svg
 		}
 
 		auto currentTransform = attributes.patternTransform() * state.currentTransform();
-		auto xScale = currentTransform.xScale();
-		auto yScale = currentTransform.yScale();
+		// a recording's tile is in the pattern's units: its renderer knows the scale
+		const bool recording = state->recording();
+		auto xScale = recording ? 1.f : currentTransform.xScale();
+		auto yScale = recording ? 1.f : currentTransform.yScale();
 
 		auto patternImage = Canvas::create(0, 0, patternRect.w * xScale, patternRect.h * yScale);
 		auto patternImageTransform = Transform::scaled(xScale, yScale);
@@ -318,6 +320,13 @@ namespace yurba::svg
 
 		auto patternTransform = attributes.patternTransform();
 		patternTransform.translate(patternRect.x, patternRect.y);
+
+		if(recording)
+		{
+			state->setPattern(*patternImage, patternRect.size(), opacity, patternTransform);
+			return true;
+		}
+
 		patternTransform.scale(patternRect.w / patternImage->width(), patternRect.h / patternImage->height());
 
 		state->setTexture(*patternImage, TextureType::Tiled, opacity, patternTransform);

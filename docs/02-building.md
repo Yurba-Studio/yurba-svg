@@ -1,13 +1,15 @@
 # Building
 
-YurbaSVG is two static libraries and a test (`svg_test`), built with CMake and Ninja:
+YurbaSVG is two static libraries, a drawing target and two tests, built with CMake and Ninja:
 
 | Target | Header | What it has |
 | --- | --- | --- |
 | `yurba-svg` | `yurba/svg/svg.h` | Parsing, style, layout, rendering, recording |
 | `plutovg` | `plutovg.h` | The rasterizer `yurba-svg` draws with |
+| `yurba-svg-draw` | `yurba/svg/draw.h` | Drawing a recording with YurbaDisplay |
 
-`yurba-svg` brings `plutovg` with it.
+`yurba-svg` brings `plutovg` with it. `yurba-svg-draw` is compiled into the target that links it and needs YurbaDisplay's
+`yurba-display-draw` in the same CMake project.
 
 ## Requirements
 
@@ -28,6 +30,8 @@ cmake --build --preset x64-release
 Run it from a Visual Studio developer prompt of the architecture you build (x64, or x86 for `x86-lite`). The output
 is `build\<preset>\yurba-svg.lib`, `build\<preset>\plutovg.lib`, `build\<preset>\YurbaSVGConfig.cmake` and
 `dist\<preset>\svg_test.exe`.
+
+`svg_draw_test.exe` is built too when `..\YurbaDisplay\build\<preset>` holds a build of YurbaDisplay.
 
 Every preset uses the DLL release CRT ([`/MD`](https://learn.microsoft.com/en-us/cpp/build/reference/md-mt-ld-use-run-time-library), in Debug too) and puts debug information into the objects ([`/Z7`](https://learn.microsoft.com/en-us/cpp/build/reference/z7-zi-zi-debug-information-format)). A
 program that links the libraries must use the same CRT; build with other settings by passing

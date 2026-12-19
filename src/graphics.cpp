@@ -515,6 +515,15 @@ namespace yurba::svg
 		return 0;
 	}
 
+	void Path::addText(const std::u32string_view& text, const Font& font, const Point& origin)
+	{
+		if(font.face().isNull() || font.size() <= 0.f) return;
+
+		float x = origin.x;
+		for(char32_t c : text)
+			x += plutovg_font_face_get_glyph_path(font.face().get(), font.size(), x, origin.y, c, ensure());
+	}
+
 	std::shared_ptr<Canvas> Canvas::create(const Bitmap& bitmap)
 	{
 		return std::shared_ptr<Canvas>(new Canvas(bitmap));
@@ -532,26 +541,20 @@ namespace yurba::svg
 		--t_recording;
 	}
 
-	std::shared_ptr<Canvas> Canvas::createRecording(float width, float height)
+	std::shared_ptr<Canvas> Canvas::createRecording(const Rect& extents)
 	{
-		return std::shared_ptr<Canvas>(new Canvas(RecordingTag(), static_cast<int>(std::ceil(width)), static_cast<int>(std::ceil(height))));
+		return std::shared_ptr<Canvas>(new Canvas(RecordingTag(), extents));
 	}
 
-	Canvas::Canvas(RecordingTag, int width, int height)
+	Canvas::Canvas(RecordingTag, const Rect& extents)
 		: m_record(std::make_shared<record::List>()),
-		  m_recordWidth(std::max(1, width)),
-		  m_recordHeight(std::max(1, height)),
+		  m_recordExtents(extents),
 		  m_surface(nullptr),
 		  m_canvas(nullptr),
 		  m_translation({1, 0, 0, 1, 0, 0}),
 		  m_x(0),
 		  m_y(0)
 	{
-	}
-
-	void Canvas::markUnsupported()
-	{
-		if(m_record) m_record->unsupported = true;
 	}
 
 	record::Command& Canvas::addCommand(int type, const Transform* transform)
@@ -574,6 +577,14 @@ namespace yurba::svg
 		}
 
 		return command;
+	}
+
+	static void setRect(float (&out)[4], const Rect& rect)
+	{
+		out[0] = rect.x;
+		out[1] = rect.y;
+		out[2] = rect.w;
+		out[3] = rect.h;
 	}
 
 	void Canvas::setPath(record::Command& command, const Path& path)
@@ -610,15 +621,14 @@ namespace yurba::svg
 		m_record->points += command.points.size() / 2;
 	}
 
-	static void recordGradient(record::Paint& paint, SpreadMethod spread, const GradientStops& stops, const Transform& transform)
+	void Canvas::addCounts(const record::List& list)
 	{
-		paint.spread = spread == SpreadMethod::Reflect ? 1 : spread == SpreadMethod::Repeat ? 2 : 0;
+		m_record->points += list.points;
+		m_record->count += list.count;
+	}
 
-		for(const auto& stop : stops)
-		{
-			paint.stops.insert(paint.stops.end(), {stop.offset, stop.color.r, stop.color.g, stop.color.b, stop.color.a});
-		}
-
+	static void setMatrix(record::Paint& paint, const Transform& transform)
+	{
 		const auto& m = transform.matrix();
 		paint.matrix[0] = m.a;
 		paint.matrix[1] = m.b;
@@ -628,9 +638,21 @@ namespace yurba::svg
 		paint.matrix[5] = m.f;
 	}
 
+	static void recordGradient(record::Paint& paint, SpreadMethod spread, const GradientStops& stops, const Transform& transform)
+	{
+		paint.spread = spread == SpreadMethod::Reflect ? 1 : spread == SpreadMethod::Repeat ? 2 : 0;
+
+		for(const auto& stop : stops)
+		{
+			paint.stops.insert(paint.stops.end(), {stop.offset, stop.color.r, stop.color.g, stop.color.b, stop.color.a});
+		}
+
+		setMatrix(paint, transform);
+	}
+
 	std::shared_ptr<Canvas> Canvas::create(float x, float y, float width, float height)
 	{
-		if(t_recording > 0) return createRecording(width, height);
+		if(t_recording > 0) return createRecording(Rect(x, y, width, height));
 
 		constexpr int kMaxSize = 1 << 15;
 		if(width <= 0 || height <= 0 || width >= kMaxSize || height >= kMaxSize) return std::shared_ptr<Canvas>(new Canvas(0, 0, 1, 1));
@@ -709,14 +731,25 @@ namespace yurba::svg
 
 	void Canvas::setTexture(const Canvas& source, TextureType type, float opacity, const Transform& transform)
 	{
-		if(m_record)
-		{
-			markUnsupported();
-			m_paint = std::make_shared<record::Paint>();
-			return;
-		}
-
 		plutovg_canvas_set_texture(m_canvas, source.surface(), static_cast<plutovg_texture_type_t>(type), opacity, &transform.matrix());
+	}
+
+	void Canvas::setPattern(Canvas& content, const Size& tile, float opacity, const Transform& transform)
+	{
+		m_paint = std::make_shared<record::Paint>();
+		m_paint->type = record::Paint::Pattern;
+		m_paint->values[0] = tile.w;
+		m_paint->values[1] = tile.h;
+		m_paint->opacity = opacity;
+		m_paint->tile = content.takeRecord();
+		setMatrix(*m_paint, transform);
+
+		addCounts(*m_paint->tile);
+	}
+
+	void Canvas::applyFilter(std::shared_ptr<const record::Filter> filter)
+	{
+		addCommand(record::Command::ApplyFilter, nullptr).filter = std::move(filter);
 	}
 
 	void Canvas::fillPath(const Path& path, FillRule fillRule, const Transform& transform)
@@ -771,7 +804,9 @@ namespace yurba::svg
 	{
 		if(m_record)
 		{
-			markUnsupported();
+			Path path;
+			path.addText(text, font, origin);
+			fillPath(path, FillRule::NonZero, transform);
 			return;
 		}
 
@@ -789,7 +824,9 @@ namespace yurba::svg
 	{
 		if(m_record)
 		{
-			markUnsupported();
+			Path path;
+			path.addText(text, font, origin);
+			strokePath(path, StrokeData(strokeWidth), transform);
 			return;
 		}
 
@@ -829,10 +866,7 @@ namespace yurba::svg
 		if(m_record)
 		{
 			auto& command = addCommand(record::Command::ClipRect, &transform);
-			command.rect[0] = rect.x;
-			command.rect[1] = rect.y;
-			command.rect[2] = rect.w;
-			command.rect[3] = rect.h;
+			setRect(command.rect, rect);
 			return;
 		}
 
@@ -843,11 +877,14 @@ namespace yurba::svg
 		plutovg_canvas_clip_rect(m_canvas, rect.x, rect.y, rect.w, rect.h);
 	}
 
-	void Canvas::drawImage(const Bitmap& image, const Rect& dstRect, const Rect& srcRect, const Transform& transform)
+	void Canvas::drawImage(const Picture& picture, const Rect& dstRect, const Rect& srcRect, const Transform& transform)
 	{
 		if(m_record)
 		{
-			markUnsupported();
+			auto& command = addCommand(record::Command::DrawImage, &transform);
+			setRect(command.rect, dstRect);
+			setRect(command.source, srcRect);
+			command.image = picture.recorded;
 			return;
 		}
 
@@ -860,7 +897,7 @@ namespace yurba::svg
 		plutovg_canvas_translate(m_canvas, dstRect.x, dstRect.y);
 		plutovg_canvas_set_fill_rule(m_canvas, PLUTOVG_FILL_RULE_NON_ZERO);
 		plutovg_canvas_set_operator(m_canvas, PLUTOVG_OPERATOR_SRC_OVER);
-		plutovg_canvas_set_texture(m_canvas, image.surface(), PLUTOVG_TEXTURE_TYPE_PLAIN, 1.f, &matrix);
+		plutovg_canvas_set_texture(m_canvas, picture.bitmap->surface(), PLUTOVG_TEXTURE_TYPE_PLAIN, 1.f, &matrix);
 
 		plutovg_canvas_fill_rect(m_canvas, 0, 0, dstRect.w, dstRect.h);
 	}
@@ -869,20 +906,17 @@ namespace yurba::svg
 	{
 		if(m_record)
 		{
-			// Src_Over: an opacity group; Dst_In: a mask or a complex clip
-			if(!canvas.m_record || canvas.m_record->unsupported || blendMode != BlendMode::Src_Over)
-			{
-				markUnsupported();
-				return;
-			}
+			// Src_Over: a group; Dst_In: a mask or a complex clip, an empty one hides everything
+			const bool mask = blendMode == BlendMode::Dst_In;
+			if(canvas.m_record->commands.empty() && !mask) return;
 
-			if(canvas.m_record->commands.empty()) return;
-			auto& command = addCommand(record::Command::Group, nullptr);
+			auto& command = addCommand(mask ? record::Command::ApplyMask : record::Command::Group, nullptr);
 			command.group = canvas.m_record;
 			command.opacity = opacity;
+			command.luminance = canvas.m_luminance;
+			setRect(command.rect, canvas.m_recordExtents);
 
-			m_record->points += canvas.m_record->points;
-			m_record->count += canvas.m_record->count;
+			addCounts(*canvas.m_record);
 			return;
 		}
 
@@ -919,13 +953,13 @@ namespace yurba::svg
 
 	int Canvas::width() const
 	{
-		if(m_record) return m_recordWidth;
+		if(m_record) return std::max(1, static_cast<int>(std::ceil(m_recordExtents.w)));
 		return plutovg_surface_get_width(m_surface);
 	}
 
 	int Canvas::height() const
 	{
-		if(m_record) return m_recordHeight;
+		if(m_record) return std::max(1, static_cast<int>(std::ceil(m_recordExtents.h)));
 		return plutovg_surface_get_height(m_surface);
 	}
 
@@ -933,7 +967,7 @@ namespace yurba::svg
 	{
 		if(m_record)
 		{
-			markUnsupported();
+			m_luminance = true;
 			return;
 		}
 
