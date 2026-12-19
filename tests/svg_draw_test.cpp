@@ -1,5 +1,7 @@
-// Draws recordings with YurbaDisplay and compares them with render()'s bitmaps. YURBA_DRAW picks the backend. With a
-// folder as the argument it writes each scene and both its pictures there, with "bench" it measures the time of a drawing. The exit code is the number of failed checks.
+// Draws recordings with YurbaDisplay and compares them with the pictures next to the test. YURBA_DRAW picks the backend. With a
+// folder as the argument it writes each scene and its drawing there, with "bench" it measures the time of a drawing. The exit
+// code is the number of failed checks.
+#include <yurba/display/image.h>
 #include <yurba/svg/draw.h>
 #include <yurba/svg/svg.h>
 
@@ -16,6 +18,10 @@
 #include <objbase.h>
 
 using namespace yurba;
+
+constexpr float kScale = 2;
+constexpr int kWidth = 240;
+constexpr int kHeight = 200;
 
 static int failures = 0;
 
@@ -68,8 +74,7 @@ static std::vector<Scene> scenes()
 	     R"svg(<pattern id="p" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
             <rect width="5" height="10" fill="#c03"/></pattern>
             <rect x="20" y="20" width="80" height="60" fill="none" stroke="url(#p)" stroke-width="14" stroke-opacity="0.6"/>)svg"},
-		// render() doesn't smooth a stretched image
-		{"image", 13,
+		{"image", 1,
 	     std::string(R"svg(<image x="10" y="10" width="80" height="80" preserveAspectRatio="none" href=")svg") + kPicture + R"svg("/>)svg"},
 		{"text", 1.5,
 	     R"svg(<text x="10" y="40" font-size="28" font-family="Arial" fill="#36c">Text</text>
@@ -148,9 +153,17 @@ static int largestDifference(const std::vector<uint32_t>& a, const std::vector<u
 	return worst;
 }
 
+static double meanDifference(const uint8_t* a, const uint8_t* b)
+{
+	double sum = 0;
+	for(int i = 0; i < kWidth * kHeight * 4; ++i)
+		sum += std::abs(a[i] - b[i]);
+
+	return sum / (kWidth * kHeight * 4);
+}
+
 static void testScene(const Scene& scene, const char* folder)
 {
-	constexpr float kScale = 2;
 	const std::string source = R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="120" height="100">)svg" + scene.body + "</svg>";
 	const auto document = svg::Document::loadFromData(source);
 	const auto list = document ? document->record() : nullptr;
@@ -161,39 +174,46 @@ static void testScene(const Scene& scene, const char* folder)
 	const auto parsed = svg::record::parse(bytes.data(), bytes.size(), svg::kMaxDrawnCommands, svg::kMaxDrawnPoints);
 	if(!parsed || parsed->count != list->count || parsed->points != list->points) return check(false, scene.name + std::string(": parsed"));
 
-	svg::Bitmap expected = document->renderToBitmap(240, 200, 0xffffffff);
 	std::vector<uint32_t> pixels = drawn(*parsed, 120, 100, kScale);
-	if(pixels.size() != 240u * 200u) return check(false, scene.name + std::string(": drawn"));
+	if(pixels.size() != size_t{kWidth} * kHeight) return check(false, scene.name + std::string(": drawn"));
 
 	// the second drawing keeps the groups with effects, the third uses them
 	drawn(*parsed, 120, 100, kScale);
 	const int change = largestDifference(drawn(*parsed, 120, 100, kScale), pixels);
 	check(change <= 2, scene.name + std::string(": the same when kept, ") + std::to_string(change));
 
-	double sum = 0;
-	int worst = 0;
-	for(int y = 0; y < 200; ++y)
+	std::string file = scene.name;
+	std::erase(file, ',');
+	std::ranges::replace(file, ' ', '-');
+	const auto expected = display::load_image(std::string(SVG_TEST_PICTURES "/") + file + ".png", display::pixel_format::pbgra8);
+	if(expected.width != kWidth || expected.height != kHeight) return check(false, scene.name + std::string(": has a picture"));
+
+	const auto* bytesDrawn = reinterpret_cast<const uint8_t*>(pixels.data());
+	const double mean = meanDifference(expected.pixels.data(), bytesDrawn);
+	std::printf("     mean %.3f\n", mean);
+	check(mean <= scene.limit, scene.name);
+
+	// in software over the same white
+	svg::Bitmap software = svg::renderToBitmap(*document, kWidth, kHeight);
+	if(software.isNull()) return check(false, scene.name + std::string(": renderToBitmap"));
+
+	for(uint8_t* p = software.data(); p < software.data() + size_t{kWidth} * kHeight * 4; p += 4)
 	{
-		const uint8_t* a = expected.data() + static_cast<size_t>(y) * expected.stride();
-		const uint8_t* b = reinterpret_cast<const uint8_t*>(&pixels[static_cast<size_t>(y) * 240]);
-		for(int i = 0; i < 240 * 4; ++i)
-		{
-			const int d = std::abs(a[i] - b[i]);
-			sum += d;
-			worst = std::max(worst, d);
-		}
+		const int alpha = p[3];
+		for(int i : {0, 1, 2, 3})
+			p[i] = static_cast<uint8_t>(std::min(p[i] + 255 - alpha, 255));
 	}
 
-	const double mean = sum / (240 * 200 * 4);
-	std::printf("     mean %.3f, max %d\n", mean, worst);
-	check(mean <= scene.limit, scene.name);
+	check(meanDifference(expected.pixels.data(), software.data()) <= scene.limit, scene.name + std::string(": renderToBitmap"));
 
 	if(!folder) return;
 
 	const std::string path = std::string(folder) + "/" + scene.name;
 	std::ofstream(path + ".svg", std::ios::binary) << source;
-	expected.writeToPng(path + "-raster.png");
-	svg::Bitmap(reinterpret_cast<uint8_t*>(pixels.data()), 240, 200, 240 * 4).writeToPng(path + "-drawn.png");
+
+	svg::Bitmap drawing(kWidth, kHeight);
+	std::memcpy(drawing.data(), pixels.data(), pixels.size() * 4);
+	check(drawing.writeToPng(path + ".png"), scene.name + std::string(": written"));
 }
 
 static void benchScene(const Scene& scene)
@@ -214,10 +234,23 @@ static void benchScene(const Scene& scene)
 	drawn(*list, 120, 100, 2, kTimes);
 	const auto middle = Clock::now();
 	for(int i = 0; i < 20; ++i)
-		document->renderToBitmap(240, 200);
+		svg::renderToBitmap(*document, kWidth, kHeight);
 
 	const auto end = Clock::now();
-	std::printf("%-28s drawn %.3f ms, render() %.3f ms\n", scene.name, ms(middle - start) / kTimes, ms(end - middle) / 20);
+
+	// new recordings have nothing kept
+	constexpr int kFirst = 20;
+	std::vector<std::shared_ptr<const svg::record::List>> lists;
+	for(int i = 0; i < kFirst; ++i)
+		lists.push_back(document->record());
+
+	const auto firstStart = Clock::now();
+	for(const auto& fresh : lists)
+		drawn(*fresh, 120, 100, 2);
+
+	const auto firstEnd = Clock::now();
+	std::printf("%-28s first %.3f ms, again %.3f ms, renderToBitmap %.3f ms\n", scene.name, ms(firstEnd - firstStart) / kFirst,
+	            ms(middle - start) / kTimes, ms(end - middle) / 20);
 }
 
 int main(int argc, char** argv)

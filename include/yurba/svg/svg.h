@@ -9,52 +9,44 @@
 #include <string>
 #include <vector>
 
-typedef struct plutovg_surface plutovg_surface_t;
-typedef struct plutovg_matrix plutovg_matrix_t;
-
 namespace yurba::svg
 {
 
 	using DestroyFunc = void (*)(void* closure);
-	using WriteFunc = void (*)(void* closure, void* data, int size);
 
 	// Fonts for text, on top of the system fonts. The data must stay valid until destroy(closure) is called.
 	bool addFontFaceFromFile(const std::string& family, bool bold, bool italic, const std::string& filename);
 	bool addFontFaceFromData(const std::string& family, bool bold, bool italic, const void* data, size_t length, DestroyFunc destroy,
 	                         void* closure);
 
+	// SVG path data as record::Command::verbs and points, added to them; arcs and quadratic curves become cubic ones. False
+	// if there is a mistake in it: what comes before is there.
+	bool parsePath(const std::string& data, std::vector<uint8_t>& verbs, std::vector<float>& points);
+
+	// Premultiplied BGRA pixels, shared by copies.
 	class Bitmap
 	{
 		public:
 			Bitmap() = default;
+			// clear; null if a side is less than 1
 			Bitmap(int width, int height);
-			Bitmap(uint8_t* data, int width, int height, int stride);
-			Bitmap(const Bitmap& bitmap);
-			Bitmap(Bitmap&& bitmap);
 
-			Bitmap(plutovg_surface_t* surface) : m_surface(surface) {}
+			uint8_t* data() const { return m_pixels.get(); }
 
-			~Bitmap();
-			Bitmap& operator=(const Bitmap& bitmap);
-			Bitmap& operator=(Bitmap&& bitmap);
-			void swap(Bitmap& bitmap);
-			uint8_t* data() const;
-			int width() const;
-			int height() const;
-			int stride() const;
-			void clear(uint32_t value);
-			void convertToRGBA();
+			int width() const { return m_width; }
 
-			bool isNull() const { return m_surface == nullptr; }
+			int height() const { return m_height; }
+
+			int stride() const { return m_width * 4; }
+
+			bool isNull() const { return m_pixels == nullptr; }
 
 			bool writeToPng(const std::string& filename) const;
-			bool writeToPng(WriteFunc callback, void* closure) const;
-
-			plutovg_surface_t* surface() const { return m_surface; }
 
 		private:
-			plutovg_surface_t* release();
-			plutovg_surface_t* m_surface{nullptr};
+			int m_width = 0;
+			int m_height = 0;
+			std::shared_ptr<uint8_t[]> m_pixels;
 	};
 
 	class Rect;
@@ -81,7 +73,6 @@ namespace yurba::svg
 		public:
 			Matrix() = default;
 			Matrix(float a, float b, float c, float d, float e, float f);
-			Matrix(const plutovg_matrix_t& matrix);
 			Matrix(const Transform& transform);
 			Matrix operator*(const Matrix& matrix) const;
 			Matrix& operator*=(const Matrix& matrix);
@@ -161,8 +152,6 @@ namespace yurba::svg
 			bool hasAttribute(const std::string& name) const;
 			const std::string& getAttribute(const std::string& name) const;
 			void setAttribute(const std::string& name, const std::string& value);
-			void render(Bitmap& bitmap, const Matrix& matrix = Matrix()) const;
-			Bitmap renderToBitmap(int width = -1, int height = -1, uint32_t backgroundColor = 0x00000000) const;
 			Matrix getLocalMatrix() const;
 			Matrix getGlobalMatrix() const;
 			Box getLocalBoundingBox() const;
@@ -230,8 +219,6 @@ namespace yurba::svg
 			Box boundingBox() const;
 			void updateLayout();
 			void forceLayout();
-			void render(Bitmap& bitmap, const Matrix& matrix = Matrix()) const;
-			Bitmap renderToBitmap(int width = -1, int height = -1, uint32_t backgroundColor = 0x00000000) const;
 			// in document units: width() x height()
 			std::shared_ptr<const record::List> record() const;
 			Element elementFromPoint(float x, float y) const;

@@ -2,6 +2,7 @@
 #include "element.h"
 #include "render_state.h"
 #include "geometry_element.h"
+#include "image_file.h"
 
 #include <cstring>
 #include <fstream>
@@ -14,114 +15,27 @@ namespace yurba::svg
 
 	bool addFontFaceFromFile(const std::string& family, bool bold, bool italic, const std::string& filename)
 	{
-		return fontFaceCache()->addFontFace(family, bold, italic, FontFace(filename.c_str()));
+		return fontFaceCache()->addFontFace(family, bold, italic, FontFace::fromFile(filename));
 	}
 
 	bool addFontFaceFromData(const std::string& family, bool bold, bool italic, const void* data, size_t length, DestroyFunc destroy,
 	                         void* closure)
 	{
-		return fontFaceCache()->addFontFace(family, bold, italic, FontFace(data, length, destroy, closure));
+		return fontFaceCache()->addFontFace(family, bold, italic, FontFace::fromData(data, length, destroy, closure));
 	}
 
-	Bitmap::Bitmap(int width, int height) : m_surface(plutovg_surface_create(width, height))
+	Bitmap::Bitmap(int width, int height)
 	{
-	}
+		if(width < 1 || height < 1) return;
 
-	Bitmap::Bitmap(uint8_t* data, int width, int height, int stride)
-		: m_surface(plutovg_surface_create_for_data(data, width, height, stride))
-	{
-	}
-
-	Bitmap::Bitmap(const Bitmap& bitmap) : m_surface(plutovg_surface_reference(bitmap.surface()))
-	{
-	}
-
-	Bitmap::Bitmap(Bitmap&& bitmap) : m_surface(bitmap.release())
-	{
-	}
-
-	Bitmap::~Bitmap()
-	{
-		plutovg_surface_destroy(m_surface);
-	}
-
-	Bitmap& Bitmap::operator=(const Bitmap& bitmap)
-	{
-		Bitmap(bitmap).swap(*this);
-		return *this;
-	}
-
-	void Bitmap::swap(Bitmap& bitmap)
-	{
-		std::swap(m_surface, bitmap.m_surface);
-	}
-
-	uint8_t* Bitmap::data() const
-	{
-		if(m_surface) return plutovg_surface_get_data(m_surface);
-		return nullptr;
-	}
-
-	int Bitmap::width() const
-	{
-		if(m_surface) return plutovg_surface_get_width(m_surface);
-		return 0;
-	}
-
-	int Bitmap::height() const
-	{
-		if(m_surface) return plutovg_surface_get_height(m_surface);
-		return 0;
-	}
-
-	int Bitmap::stride() const
-	{
-		if(m_surface) return plutovg_surface_get_stride(m_surface);
-		return 0;
-	}
-
-	void Bitmap::clear(uint32_t value)
-	{
-		if(m_surface == nullptr) return;
-
-		plutovg_color_t color;
-		plutovg_color_init_rgba32(&color, value);
-		plutovg_surface_clear(m_surface, &color);
-	}
-
-	void Bitmap::convertToRGBA()
-	{
-		if(m_surface == nullptr) return;
-
-		auto data = plutovg_surface_get_data(m_surface);
-		auto width = plutovg_surface_get_width(m_surface);
-		auto height = plutovg_surface_get_height(m_surface);
-		auto stride = plutovg_surface_get_stride(m_surface);
-
-		plutovg_convert_argb_to_rgba(data, data, width, height, stride);
-	}
-
-	Bitmap& Bitmap::operator=(Bitmap&& bitmap)
-	{
-		Bitmap(std::move(bitmap)).swap(*this);
-		return *this;
+		m_width = width;
+		m_height = height;
+		m_pixels = std::make_shared<uint8_t[]>(static_cast<size_t>(width) * 4 * height);
 	}
 
 	bool Bitmap::writeToPng(const std::string& filename) const
 	{
-		if(m_surface) return plutovg_surface_write_to_png(m_surface, filename.data());
-		return false;
-	}
-
-	bool Bitmap::writeToPng(WriteFunc callback, void* closure) const
-	{
-		if(m_surface) return plutovg_surface_write_to_png_stream(m_surface, callback, closure);
-		return false;
-	}
-
-	plutovg_surface_t* Bitmap::release()
-	{
-		return std::exchange(m_surface, nullptr);
+		return !isNull() && writePng(*this, filename);
 	}
 
 	Box::Box(float x, float y, float w, float h) : x(x), y(y), w(w), h(h)
@@ -147,11 +61,7 @@ namespace yurba::svg
 	{
 	}
 
-	Matrix::Matrix(const plutovg_matrix_t& matrix) : a(matrix.a), b(matrix.b), c(matrix.c), d(matrix.d), e(matrix.e), f(matrix.f)
-	{
-	}
-
-	Matrix::Matrix(const Transform& transform) : Matrix(transform.matrix())
+	Matrix::Matrix(const Transform& transform) : Matrix(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f)
 	{
 	}
 
@@ -304,47 +214,6 @@ namespace yurba::svg
 		}
 	}
 
-	void Element::render(Bitmap& bitmap, const Matrix& matrix) const
-	{
-		if(m_node == nullptr || bitmap.isNull()) return;
-
-		auto canvas = Canvas::create(bitmap);
-		SVGRenderState state(nullptr, nullptr, matrix, SVGRenderMode::Painting, canvas);
-		element(true)->render(state);
-	}
-
-	Bitmap Element::renderToBitmap(int width, int height, uint32_t backgroundColor) const
-	{
-		if(m_node == nullptr) return Bitmap();
-
-		auto elementBounds = element(true)->localTransform().mapRect(element()->paintBoundingBox());
-		if(elementBounds.isEmpty()) return Bitmap();
-
-		if(width <= 0 && height <= 0)
-		{
-			width = static_cast<int>(std::ceil(elementBounds.w));
-			height = static_cast<int>(std::ceil(elementBounds.h));
-		}
-		else if(width > 0 && height <= 0)
-		{
-			height = static_cast<int>(std::ceil(width * elementBounds.h / elementBounds.w));
-		}
-		else if(height > 0 && width <= 0)
-		{
-			width = static_cast<int>(std::ceil(height * elementBounds.w / elementBounds.h));
-		}
-
-		auto xScale = width / elementBounds.w;
-		auto yScale = height / elementBounds.h;
-
-		Matrix matrix(xScale, 0, 0, yScale, -elementBounds.x * xScale, -elementBounds.y * yScale);
-		Bitmap bitmap(width, height);
-		if(backgroundColor) bitmap.clear(backgroundColor);
-
-		render(bitmap, matrix);
-		return bitmap;
-	}
-
 	Matrix Element::getLocalMatrix() const
 	{
 		if(m_node) return element(true)->localTransform();
@@ -436,39 +305,16 @@ namespace yurba::svg
 			evenodd = geometry->clip_rule() == FillRule::EvenOdd;
 			const auto transform = shapeTransform * geometry->localTransform();
 
-			plutovg_path_iterator_t it;
-			plutovg_path_iterator_init(&it, geometry->path().data());
-			plutovg_point_t points[3];
-			while(plutovg_path_iterator_has_next(&it))
+			std::array<Point, 3> points;
+			for(PathIterator it(geometry->path()); !it.isDone(); it.next())
 			{
-				auto command = plutovg_path_iterator_next(&it, points);
-				int count = 0;
-
-				switch(command)
+				static constexpr const char* names[] = {"M ", "L ", "C ", "Z "};
+				static constexpr int counts[] = {1, 1, 3, 0};
+				const auto command = static_cast<size_t>(it.currentSegment(points));
+				data += names[command];
+				for(int i = 0; i < counts[command]; ++i)
 				{
-				case PLUTOVG_PATH_COMMAND_MOVE_TO:
-					data += "M ";
-					count = 1;
-					break;
-
-				case PLUTOVG_PATH_COMMAND_LINE_TO:
-					data += "L ";
-					count = 1;
-					break;
-
-				case PLUTOVG_PATH_COMMAND_CUBIC_TO:
-					data += "C ";
-					count = 3;
-					break;
-
-				case PLUTOVG_PATH_COMMAND_CLOSE:
-					data += "Z ";
-					break;
-				}
-
-				for(int i = 0; i < count; ++i)
-				{
-					auto point = outer.mapPoint(transform.mapPoint(points[i].x, points[i].y));
+					const Point point = outer.mapPoint(transform.mapPoint(points[i]));
 					appendPathNumber(data, point.x);
 					appendPathNumber(data, point.y);
 				}
@@ -625,57 +471,13 @@ namespace yurba::svg
 		m_rootElement->forceLayout();
 	}
 
-	void Document::render(Bitmap& bitmap, const Matrix& matrix) const
-	{
-		if(bitmap.isNull()) return;
-
-		auto canvas = Canvas::create(bitmap);
-		SVGRenderState state(nullptr, nullptr, matrix, SVGRenderMode::Painting, canvas);
-		rootElement(true)->render(state);
-	}
-
 	std::shared_ptr<const record::List> Document::record() const
 	{
 		auto root = rootElement(true);
-		auto canvas = Canvas::createRecording(Rect(0, 0, root->intrinsicWidth(), root->intrinsicHeight()));
-		{
-			Canvas::RecordingScope scope;
-			SVGRenderState state(nullptr, nullptr, Matrix(), SVGRenderMode::Painting, canvas);
-			root->render(state);
-		}
-
+		const auto canvas = std::make_shared<Canvas>(Rect(0, 0, root->intrinsicWidth(), root->intrinsicHeight()));
+		SVGRenderState state(nullptr, nullptr, Matrix(), SVGRenderMode::Painting, canvas);
+		root->render(state);
 		return canvas->takeRecord();
-	}
-
-	Bitmap Document::renderToBitmap(int width, int height, uint32_t backgroundColor) const
-	{
-		auto intrinsicWidth = rootElement(true)->intrinsicWidth();
-		auto intrinsicHeight = rootElement()->intrinsicHeight();
-		if(intrinsicWidth == 0.f || intrinsicHeight == 0.f) return Bitmap();
-
-		if(width <= 0 && height <= 0)
-		{
-			width = static_cast<int>(std::ceil(intrinsicWidth));
-			height = static_cast<int>(std::ceil(intrinsicHeight));
-		}
-		else if(width > 0 && height <= 0)
-		{
-			height = static_cast<int>(std::ceil(width * intrinsicHeight / intrinsicWidth));
-		}
-		else if(height > 0 && width <= 0)
-		{
-			width = static_cast<int>(std::ceil(height * intrinsicWidth / intrinsicHeight));
-		}
-
-		auto xScale = width / intrinsicWidth;
-		auto yScale = height / intrinsicHeight;
-
-		Matrix matrix(xScale, 0, 0, yScale, 0, 0);
-		Bitmap bitmap(width, height);
-		if(backgroundColor) bitmap.clear(backgroundColor);
-
-		render(bitmap, matrix);
-		return bitmap;
 	}
 
 	Element Document::elementFromPoint(float x, float y) const

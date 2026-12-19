@@ -10,7 +10,8 @@ dist\x64-release\svg_draw_test.exe
 Each check prints `ok` or `FAIL`; the exit code is the number of failures. `svg_test` checks:
 
 - loading a document and its intrinsic size;
-- rendering: a pixel inside and outside a shape;
+- path data: each command, relative and implicit ones, arcs, and what stays before a mistake;
+- colours: hex, `rgb()`, `hsl()`, names, and wrong ones;
 - recording: one fill command with its colour; a mask, a pattern and a filter, also after `serialize` and `parse`;
 - `parse` with cut bytes, damaged bytes and a list over the limits;
 - hit testing: inside and outside a rectangle, and a circle's corner outside its outline;
@@ -19,11 +20,11 @@ Each check prints `ok` or `FAIL`; the exit code is the number of failures. `svg_
 - `foreignObjectBox`;
 - `filter`: a single blur with two deviations.
 
-`svg_draw_test` draws recordings of masks, clips, patterns, an image, text and filters with YurbaDisplay and compares them
-with `renderToBitmap()`, and a kept group with its first drawing. `YURBA_DRAW` picks the backend (`d2d`, `dx11`, `dx12`,
-`vulkan`, `cpu`).
+`svg_draw_test` draws recordings of masks, clips, patterns, an image, text and filters with YurbaDisplay and compares
+them, and `renderToBitmap()`, with the pictures in `tests/pictures`, and a kept group with its first drawing.
+`YURBA_DRAW` picks the backend (`d2d`, `dx11`, `dx12`, `vulkan`, `cpu`).
 
 | Argument | What it does |
 | --- | --- |
-| a folder | Writes each scene there as `.svg`, `-raster.png` and `-drawn.png` |
-| `bench` | Prints the time of a drawing and of `renderToBitmap()` for each scene |
+| a folder | Writes each scene there as `.svg` and `.png` |
+| `bench` | Prints for each scene the time of its first drawing, of one with its groups kept and of `renderToBitmap()` |

@@ -2,6 +2,7 @@
 #include "element.h"
 #include "parser_utils.h"
 
+#include <cmath>
 #include <optional>
 
 namespace yurba::svg
@@ -14,12 +15,14 @@ namespace yurba::svg
 			return state->color();
 		}
 
-		plutovg_color_t color;
-		int length = plutovg_color_parse(&color, input.data(), input.length());
-		if(length == 0) return std::nullopt;
+		const auto color = parseCssColor(input);
+		if(!color) return std::nullopt;
 
-		input.remove_prefix(length);
-		return Color(plutovg_color_to_argb32(&color));
+		const auto byte = [](float v)
+		{
+			return static_cast<int>(std::lround(v * 255));
+		};
+		return Color(byte(color->r), byte(color->g), byte(color->b), byte(color->a));
 	}
 
 	static Color parseColor(std::string_view input, const SVGLayoutState* state, const Color& defaultValue)

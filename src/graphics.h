@@ -1,7 +1,6 @@
 #ifndef YURBA_SVG_GRAPHICS_H
 #define YURBA_SVG_GRAPHICS_H
 
-#include <plutovg.h>
 #include <yurba/svg/svg.h>
 
 #include <cstdint>
@@ -10,38 +9,45 @@
 #include <memory>
 #include <vector>
 #include <array>
+#include <functional>
+#include <map>
 #include <mutex>
-#include <shared_mutex>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <tuple>
 
 namespace yurba::svg
 {
 
+	constexpr float kPi = 3.14159265358979323846f;
+	constexpr float kSqrt2 = 1.41421356237309504880f;
+
 	enum class LineCap : uint8_t
 	{
-		Butt = PLUTOVG_LINE_CAP_BUTT,
-		Round = PLUTOVG_LINE_CAP_ROUND,
-		Square = PLUTOVG_LINE_CAP_SQUARE
+		Butt,
+		Round,
+		Square
 	};
 
 	enum class LineJoin : uint8_t
 	{
-		Miter = PLUTOVG_LINE_JOIN_MITER,
-		Round = PLUTOVG_LINE_JOIN_ROUND,
-		Bevel = PLUTOVG_LINE_JOIN_BEVEL
+		Miter,
+		Round,
+		Bevel
 	};
 
 	enum class FillRule : uint8_t
 	{
-		NonZero = PLUTOVG_FILL_RULE_NON_ZERO,
-		EvenOdd = PLUTOVG_FILL_RULE_EVEN_ODD
+		NonZero,
+		EvenOdd
 	};
 
 	enum class SpreadMethod : uint8_t
 	{
-		Pad = PLUTOVG_SPREAD_METHOD_PAD,
-		Reflect = PLUTOVG_SPREAD_METHOD_REFLECT,
-		Repeat = PLUTOVG_SPREAD_METHOD_REPEAT
+		Pad,
+		Reflect,
+		Repeat
 	};
 
 	class Color
@@ -94,12 +100,22 @@ namespace yurba::svg
 		return Color(rgb | a << 24);
 	}
 
+	// not premultiplied
+	struct ColorF
+	{
+			float r = 0;
+			float g = 0;
+			float b = 0;
+			float a = 1;
+	};
+
+	// a CSS color at the start of input, which is then what follows it; null leaves input as it was
+	std::optional<ColorF> parseCssColor(std::string_view& input);
+
 	class Point
 	{
 		public:
 			constexpr Point() = default;
-
-			constexpr Point(const plutovg_point_t& point) : Point(point.x, point.y) {}
 
 			constexpr Point(float x, float y) : x(x), y(y) {}
 
@@ -236,8 +252,6 @@ namespace yurba::svg
 
 			constexpr Rect(const Point& origin, const Size& size) : Rect(origin.x, origin.y, size.w, size.h) {}
 
-			constexpr Rect(const plutovg_rect_t& rect) : Rect(rect.x, rect.y, rect.w, rect.h) {}
-
 			constexpr Rect(float x, float y, float w, float h) : x(x), y(y), w(w), h(h) {}
 
 			Rect(const Box& box);
@@ -350,11 +364,9 @@ namespace yurba::svg
 	class Transform
 	{
 		public:
-			Transform();
+			Transform() = default;
 			Transform(const Matrix& matrix);
 			Transform(float a, float b, float c, float d, float e, float f);
-
-			Transform(const plutovg_matrix_t& matrix) : m_matrix(matrix) {}
 
 			Transform operator*(const Transform& transform) const;
 			Transform& operator*=(const Transform& transform);
@@ -383,10 +395,6 @@ namespace yurba::svg
 			float xScale() const;
 			float yScale() const;
 
-			const plutovg_matrix_t& matrix() const { return m_matrix; }
-
-			plutovg_matrix_t& matrix() { return m_matrix; }
-
 			bool parse(const char* data, size_t length);
 
 			static Transform translated(float tx, float ty);
@@ -396,33 +404,30 @@ namespace yurba::svg
 
 			static const Transform Identity;
 
-		private:
-			plutovg_matrix_t m_matrix;
+		public:
+			float a{1};
+			float b{0};
+			float c{0};
+			float d{1};
+			float e{0};
+			float f{0};
 	};
 
-	enum class PathCommand
+	// numbered as in record::Command::verbs
+	enum class PathCommand : uint8_t
 	{
-		MoveTo = PLUTOVG_PATH_COMMAND_MOVE_TO,
-		LineTo = PLUTOVG_PATH_COMMAND_LINE_TO,
-		CubicTo = PLUTOVG_PATH_COMMAND_CUBIC_TO,
-		Close = PLUTOVG_PATH_COMMAND_CLOSE
+		MoveTo,
+		LineTo,
+		CubicTo,
+		Close
 	};
 
 	class Font;
+	struct PathData;
 
 	class Path
 	{
 		public:
-			Path() = default;
-			Path(const Path& path);
-			Path(Path&& path);
-			~Path();
-
-			Path& operator=(const Path& path);
-			Path& operator=(Path&& path);
-
-			void swap(Path& path);
-
 			void moveTo(float x, float y);
 			void lineTo(float x, float y);
 			void quadTo(float x1, float y1, float x2, float y2);
@@ -438,35 +443,35 @@ namespace yurba::svg
 			void addRoundRect(const Rect& rect, const Size& radii);
 			void addRect(const Rect& rect);
 
-			void reset();
+			void addPath(const Path& path, const Transform& transform);
+			void addText(const std::u32string_view& text, const Font& font, const Point& origin);
+
+			void reset() { m_data.reset(); }
 
 			Rect boundingRect() const;
 			bool isEmpty() const;
-			bool isUnique() const;
 
 			bool isNull() const { return m_data == nullptr; }
 
-			plutovg_path_t* data() const { return m_data; }
-
+			// what was parsed before a mistake stays, as browsers draw it
 			bool parse(const char* data, size_t length);
 
-			void addText(const std::u32string_view& text, const Font& font, const Point& origin);
+			using LineVisitor = std::function<void(PathCommand command, const Point& point)>;
+			// the path with its curves as lines: MoveTo, LineTo and Close
+			void flatten(const LineVisitor& visit) const;
 
 		private:
-			plutovg_path_t* release();
-			plutovg_path_t* ensure();
-			plutovg_path_t* m_data = nullptr;
+			PathData& edit();
+			PathData& drawing();
+			Point currentPoint() const;
+
+			// shared by copies until one is changed
+			std::shared_ptr<PathData> m_data;
+			friend class PathIterator;
 	};
 
-	inline void Path::swap(Path& path)
-	{
-		std::swap(m_data, path.m_data);
-	}
-
-	inline plutovg_path_t* Path::release()
-	{
-		return std::exchange(m_data, nullptr);
-	}
+	// a path's segments as record::Command has them
+	void appendPath(const Path& path, std::vector<uint8_t>& verbs, std::vector<float>& points);
 
 	class PathIterator
 	{
@@ -475,55 +480,57 @@ namespace yurba::svg
 
 			PathCommand currentSegment(std::array<Point, 3>& points) const;
 
-			bool isDone() const { return m_index >= m_size; }
-
+			bool isDone() const;
 			void next();
 
 		private:
-			const plutovg_path_element_t* m_elements;
-			const int m_size;
-			int m_index;
+			std::shared_ptr<const PathData> m_data;
+			size_t m_index = 0;
+			size_t m_point = 0;
 	};
+
+	class FontFaceData;
 
 	class FontFace
 	{
 		public:
 			FontFace() = default;
-			explicit FontFace(plutovg_font_face_t* face);
-			FontFace(const void* data, size_t length, plutovg_destroy_func_t destroy_func, void* closure);
-			FontFace(const char* filename);
-			FontFace(const FontFace& face);
-			FontFace(FontFace&& face);
-			~FontFace();
+			explicit FontFace(std::shared_ptr<FontFaceData> data);
 
-			FontFace& operator=(const FontFace& face);
-			FontFace& operator=(FontFace&& face);
+			static FontFace fromFile(const std::string& filename);
+			// destroy(closure) is called when the data isn't needed, at once if it isn't a font
+			static FontFace fromData(const void* data, size_t length, DestroyFunc destroy, void* closure);
 
-			void swap(FontFace& face);
+			bool isNull() const { return m_data == nullptr; }
 
-			bool isNull() const { return m_face == nullptr; }
-
-			plutovg_font_face_t* get() const { return m_face; }
+			FontFaceData* data() const { return m_data.get(); }
 
 		private:
-			plutovg_font_face_t* release();
-			plutovg_font_face_t* m_face = nullptr;
+			std::shared_ptr<FontFaceData> m_data;
 	};
 
+	// Shared by the documents of all threads.
 	class FontFaceCache
 	{
 		public:
 			bool addFontFace(const std::string& family, bool bold, bool italic, const FontFace& face);
-			FontFace getFontFace(const std::string& family, bool bold, bool italic) const;
+			// null for a family that is neither added nor installed
+			FontFace getFontFace(const std::string& family, bool bold, bool italic);
 
 		private:
-			FontFaceCache();
-			FontFace findFontFace(const std::string& family, bool bold, bool italic) const;
-			plutovg_font_face_cache_t* m_cache;
-			// system fonts load on the first miss; documents on other threads share the cache
-			mutable std::shared_mutex m_lock;
-			mutable std::once_flag m_system_fonts;
-			friend FontFaceCache* fontFaceCache();
+			struct Added
+			{
+					bool bold = false;
+					bool italic = false;
+					FontFace face;
+			};
+
+			FontFace find(const std::string& family, bool bold, bool italic);
+
+			std::mutex m_lock;
+			std::map<std::string, std::vector<Added>> m_added;
+			// family, bold, italic; null faces too
+			std::map<std::tuple<std::string, bool, bool>, FontFace> m_system;
 	};
 
 	FontFaceCache* fontFaceCache();
@@ -542,7 +549,7 @@ namespace yurba::svg
 
 			float lineGap() const { return m_lineGap; }
 
-			float xHeight() const;
+			float xHeight() const { return m_xHeight; }
 
 			float measureText(const std::u32string_view& text) const;
 
@@ -558,20 +565,13 @@ namespace yurba::svg
 			float m_ascent = 0.f;
 			float m_descent = 0.f;
 			float m_lineGap = 0.f;
-	};
-
-	enum class TextureType
-	{
-		Plain = PLUTOVG_TEXTURE_TYPE_PLAIN,
-		Tiled = PLUTOVG_TEXTURE_TYPE_TILED
+			float m_xHeight = 0.f;
 	};
 
 	enum class BlendMode
 	{
-		Src = PLUTOVG_OPERATOR_SRC,
-		Src_Over = PLUTOVG_OPERATOR_SRC_OVER,
-		Dst_In = PLUTOVG_OPERATOR_DST_IN,
-		Dst_Out = PLUTOVG_OPERATOR_DST_OUT
+		Src_Over,
+		Dst_In
 	};
 
 	using DashArray = std::vector<float>;
@@ -614,41 +614,26 @@ namespace yurba::svg
 			DashArray m_dashArray;
 	};
 
-	using GradientStop = plutovg_gradient_stop_t;
-	using GradientStops = std::vector<GradientStop>;
-
-	class Bitmap;
-
-	// An <image>'s pixels, and the same for recordings, which keep them after the element is gone.
-	struct Picture
+	struct GradientStop
 	{
-			std::shared_ptr<const Bitmap> bitmap;
-			std::shared_ptr<const record::Image> recorded;
+			float offset = 0;
+			ColorF color;
 	};
 
+	using GradientStops = std::vector<GradientStop>;
+
+	// Records what is drawn as a list of commands.
 	class Canvas
 	{
 		public:
-			static std::shared_ptr<Canvas> create(const Bitmap& bitmap);
-			static std::shared_ptr<Canvas> create(float x, float y, float width, float height);
-			static std::shared_ptr<Canvas> create(const Rect& extents);
-
-			// records commands instead of drawing; under a RecordingScope, create() records too
-			static std::shared_ptr<Canvas> createRecording(const Rect& extents);
-
-			struct RecordingScope
-			{
-					RecordingScope();
-					~RecordingScope();
-			};
-
-			bool recording() const { return m_record != nullptr; }
+			// extents: where what is drawn shows
+			explicit Canvas(const Rect& extents);
 
 			std::shared_ptr<record::List> takeRecord() { return std::move(m_record); }
 
-			// recording only: what was drawn so far through the filter
+			// what was drawn so far through the filter
 			void applyFilter(std::shared_ptr<const record::Filter> filter);
-			// recording only: content repeated as tiles of this size
+			// content repeated as tiles of this size
 			void setPattern(Canvas& content, const Size& tile, float opacity, const Transform& transform);
 
 			void setColor(const Color& color);
@@ -657,7 +642,6 @@ namespace yurba::svg
 			                       const Transform& transform);
 			void setRadialGradient(float cx, float cy, float r, float fx, float fy, SpreadMethod spread, const GradientStops& stops,
 			                       const Transform& transform);
-			void setTexture(const Canvas& source, TextureType type, float opacity, const Transform& transform);
 
 			void fillPath(const Path& path, FillRule fillRule, const Transform& transform);
 			void strokePath(const Path& path, const StrokeData& strokeData, const Transform& transform);
@@ -667,52 +651,30 @@ namespace yurba::svg
 			                const Transform& transform);
 
 			void clipPath(const Path& path, FillRule clipRule, const Transform& transform);
-			void clipRect(const Rect& rect, FillRule clipRule, const Transform& transform);
+			void clipRect(const Rect& rect, const Transform& transform);
 
-			void drawImage(const Picture& picture, const Rect& dstRect, const Rect& srcRect, const Transform& transform);
+			void drawImage(std::shared_ptr<const record::Image> image, const Rect& dstRect, const Rect& srcRect,
+			               const Transform& transform);
 			void blendCanvas(const Canvas& canvas, BlendMode blendMode, float opacity);
 
 			void save();
 			void restore();
 
-			void convertToLuminanceMask();
+			// as a mask it counts by its luminance too
+			void convertToLuminanceMask() { m_luminance = true; }
 
-			int x() const { return m_x; }
-
-			int y() const { return m_y; }
-
-			int width() const;
-			int height() const;
-
-			Rect extents() const { return m_record ? Rect(-1e7f, -1e7f, 2e7f, 2e7f) : Rect(m_x, m_y, width(), height()); }
-
-			plutovg_surface_t* surface() const { return m_surface; }
-
-			plutovg_canvas_t* canvas() const { return m_canvas; }
-
-			~Canvas();
+			// a group's content isn't cut: filters and clips may show any of it
+			Rect extents() const { return Rect(-1e7f, -1e7f, 2e7f, 2e7f); }
 
 		private:
-			Canvas(const Bitmap& bitmap);
-			Canvas(int x, int y, int width, int height);
-
-			struct RecordingTag
-			{
-			};
-
-			Canvas(RecordingTag, const Rect& extents);
-			record::Command& addCommand(int type, const Transform* transform);
+			record::Command& addCommand(record::Command::Type type, const Transform* transform);
 			void setPath(record::Command& command, const Path& path);
 			void addCounts(const record::List& list);
-			std::shared_ptr<record::List> m_record;
-			std::shared_ptr<record::Paint> m_paint;
-			Rect m_recordExtents;
+
+			std::shared_ptr<record::List> m_record = std::make_shared<record::List>();
+			std::shared_ptr<record::Paint> m_paint = std::make_shared<record::Paint>();
+			const Rect m_extents;
 			bool m_luminance = false;
-			plutovg_surface_t* m_surface;
-			plutovg_canvas_t* m_canvas;
-			plutovg_matrix_t m_translation;
-			const int m_x;
-			const int m_y;
 	};
 
 } // namespace yurba::svg

@@ -1,5 +1,4 @@
 #include "element.h"
-#include "filter_image.h"
 #include "layout_state.h"
 
 #include <algorithm>
@@ -7,8 +6,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
-
-#include "plutovg.h"
 
 namespace yurba::svg
 {
@@ -226,9 +223,8 @@ namespace yurba::svg
 
 	static std::vector<float> floodColor(const SVGElement* step)
 	{
-		plutovg_color_t color = {0, 0, 0, 1};
-		const auto& text = step->getAttribute(PropertyID::Flood_Color);
-		if(!text.empty()) plutovg_color_parse(&color, text.data(), static_cast<int>(text.length()));
+		std::string_view text = step->getAttribute(PropertyID::Flood_Color);
+		const ColorF color = parseCssColor(text).value_or(ColorF());
 
 		float opacity = numberAttribute(step, PropertyID::Flood_Opacity, 1.f);
 		const auto& opacityText = step->getAttribute(PropertyID::Flood_Opacity);
@@ -533,29 +529,7 @@ namespace yurba::svg
 	void SVGFilterElement::applyFilter(Canvas& canvas, const Transform& transform) const
 	{
 		auto filter = FilterBuilder(this, transform.xScale(), transform.yScale()).build();
-		if(filter->steps.empty()) return;
-
-		if(canvas.recording())
-		{
-			canvas.applyFilter(std::move(filter));
-			return;
-		}
-
-		auto surface = canvas.surface();
-		int width = plutovg_surface_get_width(surface);
-		int height = plutovg_surface_get_height(surface);
-		int stride = plutovg_surface_get_stride(surface);
-		auto data = plutovg_surface_get_data(surface);
-
-		if(width <= 0 || height <= 0) return;
-
-		FilterImage source(width, height);
-		for(int y = 0; y < height; ++y)
-			std::memcpy(&source.pixels[y * width], data + stride * y, width * 4);
-
-		const FilterImage result = runFilter(*filter, source);
-		for(int y = 0; y < height; ++y)
-			std::memcpy(data + stride * y, &result.pixels[y * width], width * 4);
+		if(!filter->steps.empty()) canvas.applyFilter(std::move(filter));
 	}
 
 } // namespace yurba::svg

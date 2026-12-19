@@ -490,7 +490,7 @@ namespace yurba::svg
 			SVGLength m_width;
 			SVGLength m_height;
 			SVGPreserveAspectRatio m_preserveAspectRatio;
-			Picture m_picture;
+			std::shared_ptr<const record::Image> m_image;
 	};
 
 	// draws nothing; the host draws the content

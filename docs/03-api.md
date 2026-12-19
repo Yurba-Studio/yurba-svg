@@ -12,13 +12,11 @@ separate documents can be used on separate threads.
 | `finishBuild()` | Ends building: applies the text of the `<style>` elements and resolves `<use>`. |
 | `width()`, `height()` | The intrinsic size, from `width`/`height` or the `viewBox`. |
 | `boundingBox()` | The box of everything drawn. |
-| `render(bitmap, matrix)` | Draws into a bitmap through a matrix. |
-| `renderToBitmap(width, height, background)` | A new bitmap; `-1` for a side keeps the aspect ratio, both `-1` gives the intrinsic size. |
 | `record()` | The document as drawing commands, in document units (below). |
 | `elementFromPoint(x, y)` | The topmost element whose shape contains the point, in document units. |
 | `getElementById(id)`, `querySelectorAll(selector)`, `documentElement()` | Finding elements. |
 | `applyStyleSheet(css)` | Adds a style sheet after loading. |
-| `updateLayout()`, `forceLayout()` | Lays the document out after changes; the drawing and query calls do it when needed. |
+| `updateLayout()`, `forceLayout()` | Lays the document out after changes; recording and the query calls do it when needed. |
 
 ## `Element`
 
@@ -26,8 +24,7 @@ A handle: copying it does not copy the element. A null handle (`!element`) comes
 
 | Member | What it does |
 | --- | --- |
-| `getAttribute`, `setAttribute`, `hasAttribute` | Attributes; a change is laid out on the next drawing or query call. |
-| `render`, `renderToBitmap` | Draws the element alone. |
+| `getAttribute`, `setAttribute`, `hasAttribute` | Attributes; a change is laid out on the next recording or query call. |
 | `getLocalMatrix()`, `getGlobalMatrix()` | Its transform, and the one to document units. |
 | `getBoundingBox()`, `getLocalBoundingBox()`, `getGlobalBoundingBox()` | Its box with stroke, in its own, parent and document units. |
 | `getFillBoundingBox()` | Its box without stroke and markers, as `getBBox()` in browsers. |
@@ -36,15 +33,13 @@ A handle: copying it does not copy the element. A null handle (`!element`) comes
 
 ## `Bitmap`
 
-Premultiplied ARGB, 32 bits a pixel.
+Premultiplied ARGB, 32 bits a pixel. Copies share the pixels.
 
 | Member | What it does |
 | --- | --- |
-| `Bitmap(width, height)`, `Bitmap(data, width, height, stride)` | A new bitmap, or one over your own pixels. |
+| `Bitmap(width, height)` | A new transparent bitmap. |
 | `data()`, `width()`, `height()`, `stride()`, `isNull()` | The pixels. |
-| `clear(argb)` | Fills with a colour. |
-| `convertToRGBA()` | Straight RGBA, in place. |
-| `writeToPng(filename)`, `writeToPng(callback, closure)` | PNG to a file or to a `WriteFunc`. |
+| `writeToPng(filename)` | Writes a PNG file; false if it can't. |
 
 `Matrix` is an affine transform (`a b c d e f`) with `translate`, `scale`, `rotate`, `shear`, `multiply`, `invert`.
 `Box` is `x y w h` with `transform`.
@@ -87,6 +82,13 @@ Header `yurba/svg/draw.h`, target `yurba-svg-draw`.
 | --- | --- |
 | `isDrawable(list)` | The list has something to draw, at most 4000 commands and 60000 points. |
 | `drawList(context, list, toTarget, width, height)` | Draws what is inside `0 0 width height` of document units. `toTarget` takes them to the context's pixels. Several threads may draw one list at once. |
+| `renderToBitmap(document, width, height)` | The document drawn in software into a new bitmap. `-1` for a side keeps the aspect ratio, both `-1` gives the intrinsic size. Null for a document without a size. |
+
+## Path data
+
+| Function | What it does |
+| --- | --- |
+| `parsePath(data, verbs, points)` | Adds SVG path data as the `verbs` and `points` of a command; arcs and quadratic curves become cubic ones. False if there is a mistake in it: what comes before is added. |
 
 ## Building from elements
 
@@ -117,7 +119,8 @@ The library draws nothing for a `<foreignObject>`; the host draws its content wi
 
 ## Fonts
 
-Text uses the system fonts, read on the first lookup. Add more with:
+Text uses the installed fonts. A family without the wanted weight or style gets a synthetic one from DirectWrite. Add
+fonts with:
 
 | Function | What it does |
 | --- | --- |

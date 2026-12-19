@@ -1,4 +1,5 @@
 #include "element.h"
+#include "image_file.h"
 #include "paint_element.h"
 #include "geometry_element.h"
 #include "text_element.h"
@@ -10,8 +11,6 @@
 #include <cassert>
 #include <cmath>
 #include <vector>
-
-#include "plutovg.h"
 
 namespace yurba::svg
 {
@@ -734,7 +733,7 @@ namespace yurba::svg
 		SVGRenderState newState(this, state, localTransform());
 		newState.beginGroup(blendInfo);
 
-		if(isOverflowHidden()) newState->clipRect(getClipRect(viewportSize), FillRule::NonZero, newState.currentTransform());
+		if(isOverflowHidden()) newState->clipRect(getClipRect(viewportSize), newState.currentTransform());
 		renderChildren(newState);
 		newState.endGroup(blendInfo);
 	}
@@ -979,10 +978,10 @@ namespace yurba::svg
 
 	void SVGImageElement::render(SVGRenderState& state) const
 	{
-		if(!m_picture.bitmap || isDisplayNone() || isVisibilityHidden()) return;
+		if(!m_image || isDisplayNone() || isVisibilityHidden()) return;
 
 		Rect dstRect(fillBoundingBox());
-		Rect srcRect(0, 0, m_picture.bitmap->width(), m_picture.bitmap->height());
+		Rect srcRect(0, 0, m_image->width, m_image->height);
 		if(dstRect.isEmpty() || srcRect.isEmpty()) return;
 
 		m_preserveAspectRatio.transformRect(dstRect, srcRect);
@@ -990,48 +989,32 @@ namespace yurba::svg
 		SVGBlendInfo blendInfo(this);
 		SVGRenderState newState(this, state, localTransform());
 		newState.beginGroup(blendInfo);
-		newState->drawImage(m_picture, dstRect, srcRect, newState.currentTransform());
+		newState->drawImage(m_image, dstRect, srcRect, newState.currentTransform());
 		newState.endGroup(blendInfo);
 	}
 
-	static Bitmap loadImageResource(const std::string& href)
+	// of a data: URL only
+	static std::shared_ptr<const record::Image> loadImage(std::string_view href)
 	{
-		if(href.compare(0, 5, "data:") == 0)
-		{
-			std::string_view input(href);
-			auto index = input.find(',', 5);
-			if(index == std::string_view::npos) return Bitmap();
+		if(!href.starts_with("data:") || !href.contains(',')) return nullptr;
 
-			input.remove_prefix(index + 1);
-			return plutovg_surface_load_from_image_base64(input.data(), input.length());
-		}
+		const auto bitmap = std::make_shared<const Bitmap>(decodeBase64Image(href.substr(href.find(',') + 1)));
+		if(bitmap->isNull()) return nullptr;
 
-#ifdef YURBA_SVG_DISABLE_EXTERNAL_RESOURCES
-		return Bitmap();
-#else
-		return plutovg_surface_load_from_image_file(href.data());
-#endif
-	}
-
-	static Picture loadPicture(const std::string& href)
-	{
-		auto bitmap = std::make_shared<const Bitmap>(loadImageResource(href));
-		if(bitmap->isNull()) return {};
-
-		auto recorded = std::make_shared<record::Image>();
-		recorded->width = bitmap->width();
-		recorded->height = bitmap->height();
-		recorded->stride = bitmap->stride();
-		recorded->pixels = bitmap->data();
-		recorded->owner = bitmap;
-		return {std::move(bitmap), std::move(recorded)};
+		auto image = std::make_shared<record::Image>();
+		image->width = bitmap->width();
+		image->height = bitmap->height();
+		image->stride = bitmap->stride();
+		image->pixels = bitmap->data();
+		image->owner = bitmap;
+		return image;
 	}
 
 	void SVGImageElement::parseAttribute(PropertyID id, const std::string& value)
 	{
 		if(id == PropertyID::Href)
 		{
-			m_picture = loadPicture(value);
+			m_image = loadImage(value);
 		}
 		else
 		{
@@ -1130,7 +1113,7 @@ namespace yurba::svg
 		SVGRenderState newState(this, state, markerTransform(origin, angle, strokeWidth));
 		newState.beginGroup(blendInfo);
 
-		if(isOverflowHidden()) newState->clipRect(getClipRect(markerSize()), FillRule::NonZero, newState.currentTransform());
+		if(isOverflowHidden()) newState->clipRect(getClipRect(markerSize()), newState.currentTransform());
 		renderChildren(newState);
 		newState.endGroup(blendInfo);
 	}
@@ -1165,7 +1148,7 @@ namespace yurba::svg
 	{
 		if(state.hasCycleReference(this)) return;
 
-		auto maskImage = Canvas::create(state->extents());
+		auto maskImage = std::make_shared<Canvas>(state->extents());
 
 		auto currentTransform = state.currentTransform() * localTransform();
 		if(m_clipPathUnits.value() == Units::ObjectBoundingBox)
@@ -1222,7 +1205,7 @@ namespace yurba::svg
 			return;
 		}
 
-		state->clipRect(Rect::Empty, FillRule::NonZero, Transform::Identity);
+		state->clipRect(Rect::Empty, Transform::Identity);
 	}
 
 	bool SVGClipPathElement::requiresMasking() const
@@ -1306,8 +1289,8 @@ namespace yurba::svg
 	{
 		if(state.hasCycleReference(this)) return;
 
-		auto maskImage = Canvas::create(state->extents());
-		maskImage->clipRect(maskRect(state.element()), FillRule::NonZero, state.currentTransform());
+		auto maskImage = std::make_shared<Canvas>(state->extents());
+		maskImage->clipRect(maskRect(state.element()), state.currentTransform());
 
 		auto currentTransform = state.currentTransform();
 		if(m_maskContentUnits.value() == Units::ObjectBoundingBox)

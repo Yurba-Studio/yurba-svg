@@ -45,7 +45,7 @@ namespace yurba::svg
 			}
 
 			boundingBox.intersect(extents);
-			m_canvas = Canvas::create(boundingBox);
+			m_canvas = std::make_shared<Canvas>(boundingBox);
 		}
 		else
 		{

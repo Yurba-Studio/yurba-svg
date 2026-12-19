@@ -5,7 +5,7 @@
 Reads an SVG file and writes it as a PNG of the given width; the height keeps the document's aspect ratio.
 
 ```cpp
-#include <yurba/svg/svg.h>
+#include <yurba/svg/draw.h>
 #include <cstdio>
 #include <cstdlib>
 namespace svg = yurba::svg;
@@ -21,7 +21,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "can't load %s\n", argv[1]);
         return 1;
     }
-    svg::Bitmap bitmap = doc->renderToBitmap(std::atoi(argv[3]), -1);
+    svg::Bitmap bitmap = svg::renderToBitmap(*doc, std::atoi(argv[3]), -1);
     if(bitmap.isNull() || !bitmap.writeToPng(argv[2])) {
         std::fprintf(stderr, "can't write %s\n", argv[2]);
         return 1;
@@ -31,13 +31,14 @@ int main(int argc, char** argv)
 ```
 
 ```cmake
+find_package(YurbaDisplay CONFIG REQUIRED PATHS path/to/YurbaDisplay/build/x64-release NO_DEFAULT_PATH)
 add_subdirectory(path/to/YurbaSVG YurbaSVG)
 add_executable(svg2png svg2png.cpp)
-target_link_libraries(svg2png PRIVATE yurba-svg)
+target_link_libraries(svg2png PRIVATE yurba-svg-draw)
 ```
 
-`renderToBitmap(width, height)` takes `-1` for a side that follows the other one; with both `-1` the bitmap has the
-document's own size. The pixels are premultiplied ARGB; `convertToRGBA()` turns them into straight RGBA in place.
+`renderToBitmap(document, width, height)` draws in software, on any thread. It takes `-1` for a side that
+follows the other one; with both `-1` the bitmap has the document's own size. The pixels are premultiplied ARGB.
 
 ## Drawing a recording
 

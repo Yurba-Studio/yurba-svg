@@ -229,7 +229,7 @@ namespace yurba::svg
 		if(!input.empty())
 		{
 			if(input == "rad")
-				value *= 180.f / PLUTOVG_PI;
+				value *= 180.f / kPi;
 			else if(input == "grad")
 				value *= 360.f / 400.f;
 			else if(input == "turn")
@@ -369,7 +369,7 @@ namespace yurba::svg
 		case LengthDirection::Vertical:
 			return viewportSize.h;
 		default:
-			return std::sqrt(viewportSize.w * viewportSize.w + viewportSize.h * viewportSize.h) / PLUTOVG_SQRT2;
+			return std::sqrt(viewportSize.w * viewportSize.w + viewportSize.h * viewportSize.h) / kSqrt2;
 		}
 	}
 

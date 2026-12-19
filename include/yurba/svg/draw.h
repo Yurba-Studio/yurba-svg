@@ -2,7 +2,7 @@
 #define YURBA_SVG_DRAW_H
 
 #include <yurba/display/draw.h>
-#include <yurba/svg/record.h>
+#include <yurba/svg/svg.h>
 
 // Drawing a recording with YurbaDisplay: the target yurba-svg-draw.
 namespace yurba::svg
@@ -17,6 +17,9 @@ namespace yurba::svg
 	// begin_draw() and end_draw(); a list may be drawn by several threads at once.
 	void drawList(display::draw::context& context, const record::List& list, const display::draw::matrix& toTarget, float width,
 	              float height);
+
+	// The document drawn in software. -1 for a side that follows the other one; both -1: the document's own size.
+	Bitmap renderToBitmap(const Document& document, int width = -1, int height = -1);
 
 } // namespace yurba::svg
 

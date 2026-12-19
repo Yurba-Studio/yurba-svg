@@ -1,8 +1,10 @@
 // The exit code is the number of failed checks.
 #include <yurba/svg/svg.h>
 
+#include <cmath>
 #include <cstdio>
-#include <cstring>
+#include <string>
+#include <vector>
 
 using namespace yurba::svg;
 
@@ -14,11 +16,79 @@ static void check(bool ok, const char* name)
 	if(!ok) failures++;
 }
 
-static uint32_t pixel(const Bitmap& bitmap, int x, int y)
+// the colour of a document's first fill
+static bool fills(const Document& document, float r, float g, float b, float a = 1)
 {
-	uint32_t v;
-	std::memcpy(&v, bitmap.data() + y * bitmap.stride() + x * 4, 4);
-	return v;
+	const auto list = document.record();
+	for(const auto& c : list ? list->commands : std::vector<record::Command>{})
+	{
+		if(c.type != record::Command::Fill) continue;
+
+		const float* color = c.paint->color;
+		return std::abs(color[0] - r) + std::abs(color[1] - g) + std::abs(color[2] - b) + std::abs(color[3] - a) < 0.01f;
+	}
+
+	return false;
+}
+
+static void colors()
+{
+	struct Case
+	{
+			const char* text;
+			float rgba[4];
+	};
+
+	constexpr Case cases[] = {{"#f00", {1, 0, 0, 1}},
+	                          {"#00ff0080", {0, 1, 0, 0.502f}},
+	                          {"rgb(0, 50%, 255)", {0, 0.502f, 1, 1}},
+	                          {"rgba(255,0,0,.5)", {1, 0, 0, 0.5f}},
+	                          {"hsl(120, 100%, 25%)", {0, 0.5f, 0, 1}},
+	                          {"RebeccaPurple", {0.4f, 0.2f, 0.6f, 1}},
+	                          // wrong ones leave the black of the initial value
+	                          {"#ff", {0, 0, 0, 1}},
+	                          {"rgb(1, 2", {0, 0, 0, 1}},
+	                          {"nocolor", {0, 0, 0, 1}}};
+	for(const Case& c : cases)
+	{
+		const auto document = Document::loadFromData(
+			std::string(R"(<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9" fill=")") + c.text +
+			R"("/></svg>)");
+		check(document && fills(*document, c.rgba[0], c.rgba[1], c.rgba[2], c.rgba[3]), c.text);
+	}
+}
+
+static void paths()
+{
+	struct Case
+	{
+			const char* data;
+			bool right;
+			std::vector<uint8_t> verbs;
+			std::vector<float> points;
+	};
+
+	const Case cases[] = {
+		{"M1 2 3,4l1-1zm5 5H9v.5.5", true, {0, 1, 1, 3, 0, 1, 1, 1}, {1, 2, 3, 4, 4, 3, 6, 7, 9, 7, 9, 7.5f, 9, 8}},
+		{"M0 0C0 1 1 2 2 2S4 3 4 4", true, {0, 2, 2}, {0, 0, 0, 1, 1, 2, 2, 2, 3, 2, 4, 3, 4, 4}},
+		{"M0 0Q3 3 6 0T12 0", true, {0, 2, 2}, {0, 0, 2, 2, 4, 2, 6, 0, 8, -2, 10, -2, 12, 0}},
+		{"M1 0A1 1 0 01 0 1", true, {0, 2}, {1, 0, 1, 0.5523f, 0.5523f, 1, 0, 1}},
+		{"M0 0A0 5 0 0 1 3 3", true, {0, 1}, {0, 0, 3, 3}},
+		// what is before a mistake stays
+		{"M1 1L2 2L3", false, {0, 1}, {1, 1, 2, 2}},
+		{"L1 1", false, {}, {}},
+	};
+	for(const Case& c : cases)
+	{
+		std::vector<uint8_t> verbs;
+		std::vector<float> points;
+		const bool right = parsePath(c.data, verbs, points) == c.right && verbs == c.verbs && points.size() == c.points.size();
+		bool near = right;
+		for(size_t i = 0; near && i < points.size(); ++i)
+			near = std::abs(points[i] - c.points[i]) < 0.001f;
+
+		check(near, c.data);
+	}
 }
 
 // what the commands of a document with a mask, a pattern, text and a filter hold, also after serialize() and parse()
@@ -80,9 +150,6 @@ int main()
 	check(doc && doc->width() == 20 && doc->height() == 10, "load");
 	if(doc)
 	{
-		Bitmap bitmap = doc->renderToBitmap();
-		check(bitmap.width() == 20 && pixel(bitmap, 15, 5) == 0xffff0000 && pixel(bitmap, 5, 5) == 0, "render");
-
 		auto list = doc->record();
 		int fills = 0;
 		bool red = false;
@@ -123,8 +190,7 @@ int main()
 		check(!root.appendChild("no-such-tag"), "unknown tag");
 
 		built->finishBuild();
-		Bitmap bitmap = built->renderToBitmap();
-		check(bitmap.width() == 10 && pixel(bitmap, 5, 5) == 0xff00ff00, "build: sheet beats presentation attribute");
+		check(fills(*built, 0, 1, 0), "build: sheet beats presentation attribute");
 	}
 
 	auto foreign = Document::loadFromData(R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
@@ -139,6 +205,8 @@ int main()
 	float by = 0;
 	check(blurred && blurred->getElementById("r").filter(bx, by) == Element::Filter::Blur && bx == 2 && by == 3, "filter");
 
+	colors();
+	paths();
 	recordings();
 
 	std::printf("%s\n", failures ? "failed" : "all passed");

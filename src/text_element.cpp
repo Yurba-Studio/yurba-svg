@@ -173,41 +173,20 @@ namespace yurba::svg
 
 			void build(const Path& path)
 			{
-				if(path.isNull()) return;
-
-				struct Walk
-				{
-						SVGPathSegments* self;
-						Point current;
-						Point start;
-				} walk{this, Point(), Point()};
-
-				plutovg_path_traverse_flatten(
-					path.data(),
-					[](void* closure, plutovg_path_command_t command, const plutovg_point_t* points, int npoints)
+				Point current;
+				path.flatten(
+					[&](PathCommand command, const Point& p)
 					{
-						auto walk = static_cast<Walk*>(closure);
-						Point p(points[0].x, points[0].y);
-
-						if(command == PLUTOVG_PATH_COMMAND_MOVE_TO)
+						const Point d = p - current;
+						const float step = std::sqrt(d.dot(d));
+						if(command != PathCommand::MoveTo && step > 0)
 						{
-							walk->current = walk->start = p;
-							return;
+							segments.push_back({current, p, length, step});
+							length += step;
 						}
 
-						auto dx = p.x - walk->current.x;
-						auto dy = p.y - walk->current.y;
-						auto len = std::sqrt(dx * dx + dy * dy);
-
-						if(len > 0)
-						{
-							walk->self->segments.push_back({walk->current, p, walk->self->length, len});
-							walk->self->length += len;
-						}
-
-						walk->current = p;
-					},
-					&walk);
+						current = p;
+					});
 			}
 
 			// point and angle (degrees) at a distance; false past the ends
@@ -221,7 +200,7 @@ namespace yurba::svg
 
 				auto t = s.length > 0 ? (distance - s.start) / s.length : 0.f;
 				point = Point(s.a.x + (s.b.x - s.a.x) * t, s.a.y + (s.b.y - s.a.y) * t);
-				angle = std::atan2(s.b.y - s.a.y, s.b.x - s.a.x) * 180.f / PLUTOVG_PI;
+				angle = std::atan2(s.b.y - s.a.y, s.b.x - s.a.x) * 180.f / kPi;
 				return true;
 			}
 	};
@@ -275,7 +254,7 @@ namespace yurba::svg
 				continue;
 			}
 
-			auto radians = angle * PLUTOVG_PI / 180.f;
+			auto radians = angle * kPi / 180.f;
 			auto cosine = std::cos(radians);
 			auto sine = std::sin(radians);
 
@@ -572,6 +551,25 @@ namespace yurba::svg
 		placeTextOnPaths(m_fragments);
 	}
 
+	// the UTF-8 character at i, which moves past it; U+FFFD for a wrong byte
+	static char32_t nextCharacter(const std::string& text, size_t& i)
+	{
+		const auto lead = static_cast<uint8_t>(text[i++]);
+		if(lead < 0x80) return lead;
+
+		const int more = lead >= 0xf0 ? 3 : lead >= 0xe0 ? 2 : lead >= 0xc0 ? 1 : 0;
+		if(more == 0) return 0xfffd;
+
+		char32_t c = lead & (0x3f >> more);
+		for(int k = 0; k < more; ++k, ++i)
+		{
+			if(i >= text.length() || (static_cast<uint8_t>(text[i]) & 0xc0) != 0x80) return 0xfffd;
+			c = c << 6 | (static_cast<uint8_t>(text[i]) & 0x3f);
+		}
+
+		return c;
+	}
+
 	void SVGTextFragmentsBuilder::handleText(const SVGTextNode* node)
 	{
 		const auto& text = node->data();
@@ -586,11 +584,9 @@ namespace yurba::svg
 			lastCharacter = m_text.back();
 		}
 
-		plutovg_text_iterator_t it;
-		plutovg_text_iterator_init(&it, text.data(), text.length(), PLUTOVG_TEXT_ENCODING_UTF8);
-		while(plutovg_text_iterator_has_next(&it))
+		for(size_t i = 0; i < text.length();)
 		{
-			auto currentCharacter = plutovg_text_iterator_next(&it);
+			char32_t currentCharacter = nextCharacter(text, i);
 			if(currentCharacter == '\t' || currentCharacter == '\n' || currentCharacter == '\r') currentCharacter = ' ';
 			if(currentCharacter == ' ' && lastCharacter == ' ' && element->white_space() == WhiteSpace::Default) continue;
 
