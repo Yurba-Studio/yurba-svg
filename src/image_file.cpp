@@ -1,4 +1,5 @@
 #include "image_file.h"
+#include "parser_utils.h"
 
 #include <windows.h>
 #include <wincodec.h>
@@ -51,7 +52,7 @@ namespace yurba::svg
 			return -1;
 		}
 
-		// up to the padding; what isn't base64 is skipped
+		// of a data: URL, so %2B is a + and %0A a line break; up to the padding, what isn't base64 is skipped
 		std::vector<uint8_t> base64Bytes(std::string_view text)
 		{
 			std::vector<uint8_t> out;
@@ -59,8 +60,15 @@ namespace yurba::svg
 
 			uint32_t bits = 0;
 			int count = 0;
-			for(char c : text)
+			for(size_t i = 0; i < text.size(); ++i)
 			{
+				char c = text[i];
+				if(c == '%' && i + 2 < text.size() && isIntegralDigit(text[i + 1], 16) && isIntegralDigit(text[i + 2], 16))
+				{
+					c = static_cast<char>(toIntegralDigit(text[i + 1]) * 16 + toIntegralDigit(text[i + 2]));
+					i += 2;
+				}
+
 				if(c == '=') break;
 
 				const int value = base64Value(c);
@@ -85,6 +93,7 @@ namespace yurba::svg
 
 		const ComScope com;
 		const ComPtr<IWICImagingFactory> factory = imagingFactory();
+
 		ComPtr<IWICStream> stream;
 		ComPtr<IWICBitmapDecoder> decoder;
 		ComPtr<IWICBitmapFrameDecode> frame;
@@ -100,6 +109,7 @@ namespace yurba::svg
 		if(FAILED(pixels->GetSize(&width, &height)) || uint64_t(width) * height > kMaxPixels) return Bitmap();
 
 		Bitmap bitmap(static_cast<int>(width), static_cast<int>(height));
+
 		const UINT size = static_cast<UINT>(bitmap.stride()) * height;
 		if(bitmap.isNull() || FAILED(pixels->CopyPixels(nullptr, static_cast<UINT>(bitmap.stride()), size, bitmap.data()))) return Bitmap();
 
@@ -117,6 +127,7 @@ namespace yurba::svg
 
 		const ComScope com;
 		const ComPtr<IWICImagingFactory> factory = imagingFactory();
+
 		ComPtr<IWICBitmap> source;
 		ComPtr<IWICStream> stream;
 		ComPtr<IWICBitmapEncoder> encoder;
@@ -133,6 +144,7 @@ namespace yurba::svg
 		// PNG's colours are straight
 		WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
 		ComPtr<IWICBitmapSource> straight;
+
 		return SUCCEEDED(frame->SetSize(width, height)) && SUCCEEDED(frame->SetPixelFormat(&format)) &&
 		       SUCCEEDED(WICConvertBitmapSource(format, source.Get(), &straight)) &&
 		       SUCCEEDED(frame->WriteSource(straight.Get(), nullptr)) && SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());

@@ -49,12 +49,14 @@ namespace yurba::svg
 	{
 		while(!input.empty() && IS_WS(input.front()))
 			input.remove_prefix(1);
+
 		return !input.empty();
 	}
 
 	constexpr bool skipOptionalSpacesOrDelimiter(std::string_view& input, char delimiter)
 	{
 		if(!input.empty() && !IS_WS(input.front()) && delimiter != input.front()) return false;
+
 		if(skipOptionalSpaces(input))
 		{
 			if(delimiter == input.front())
@@ -205,6 +207,7 @@ namespace yurba::svg
 				divisor *= static_cast<T>(10);
 				input.remove_prefix(1);
 			} while(!input.empty() && IS_NUM(input.front()));
+
 			fraction /= divisor;
 		}
 
@@ -223,7 +226,7 @@ namespace yurba::svg
 
 			do
 			{
-				exponent = 10 * exponent + (input.front() - '0');
+				if(exponent < 10000) exponent = 10 * exponent + (input.front() - '0');
 				input.remove_prefix(1);
 			} while(!input.empty() && IS_NUM(input.front()));
 		}

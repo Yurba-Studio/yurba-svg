@@ -89,14 +89,17 @@ namespace yurba::svg
 				{
 					m_gradientTransform = element;
 				}
+
 				if(!m_spreadMethod)
 				{
 					m_spreadMethod = element;
 				}
+
 				if(!m_gradientUnits)
 				{
 					m_gradientUnits = element;
 				}
+
 				if(!m_gradientContentElement)
 				{
 					m_gradientContentElement = element;
@@ -129,6 +132,7 @@ namespace yurba::svg
 
 		private:
 			SVGLinearGradientAttributes collectGradientAttributes() const;
+
 			SVGLength m_x1;
 			SVGLength m_y1;
 			SVGLength m_x2;
@@ -167,18 +171,22 @@ namespace yurba::svg
 			void setDefaultValues(const SVGLinearGradientElement* element)
 			{
 				SVGGradientAttributes::setDefaultValues(element);
+
 				if(!m_x1)
 				{
 					m_x1 = element;
 				}
+
 				if(!m_y1)
 				{
 					m_y1 = element;
 				}
+
 				if(!m_x2)
 				{
 					m_x2 = element;
 				}
+
 				if(!m_y2)
 				{
 					m_y2 = element;
@@ -213,6 +221,7 @@ namespace yurba::svg
 
 		private:
 			SVGRadialGradientAttributes collectGradientAttributes() const;
+
 			SVGLength m_cx;
 			SVGLength m_cy;
 			SVGLength m_r;
@@ -258,14 +267,17 @@ namespace yurba::svg
 			void setDefaultValues(const SVGRadialGradientElement* element)
 			{
 				SVGGradientAttributes::setDefaultValues(element);
+
 				if(!m_cx)
 				{
 					m_cx = element;
 				}
+
 				if(!m_cy)
 				{
 					m_cy = element;
 				}
+
 				if(!m_r)
 				{
 					m_r = element;
@@ -305,6 +317,7 @@ namespace yurba::svg
 
 		private:
 			SVGPatternAttributes collectPatternAttributes() const;
+
 			SVGLength m_x;
 			SVGLength m_y;
 			SVGLength m_width;
@@ -385,38 +398,47 @@ namespace yurba::svg
 				{
 					m_x = element;
 				}
+
 				if(!m_y)
 				{
 					m_y = element;
 				}
+
 				if(!m_width)
 				{
 					m_width = element;
 				}
+
 				if(!m_height)
 				{
 					m_height = element;
 				}
+
 				if(!m_patternTransform)
 				{
 					m_patternTransform = element;
 				}
+
 				if(!m_patternUnits)
 				{
 					m_patternUnits = element;
 				}
+
 				if(!m_patternContentUnits)
 				{
 					m_patternContentUnits = element;
 				}
+
 				if(!m_viewBox)
 				{
 					m_viewBox = element;
 				}
+
 				if(!m_preserveAspectRatio)
 				{
 					m_preserveAspectRatio = element;
 				}
+
 				if(!m_patternContentElement)
 				{
 					m_patternContentElement = element;

@@ -38,6 +38,8 @@ namespace yurba::svg
 
 			bool isGeometryElement() const final { return true; }
 
+			Rect contentBox(bool stroke) const override;
+
 			Rect fillBoundingBox() const override { return m_fillBoundingBox; }
 
 			Rect strokeBoundingBox() const override;
@@ -53,6 +55,8 @@ namespace yurba::svg
 
 			void updateMarkerPositions(SVGMarkerPositionList& positions, const SVGLayoutState& state);
 			void render(SVGRenderState& state) const override;
+
+			size_t recordedPoints() const override { return m_path.size(); }
 
 			const Path& path() const { return m_path; }
 

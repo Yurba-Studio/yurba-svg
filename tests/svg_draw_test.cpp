@@ -112,8 +112,10 @@ static std::vector<uint32_t> drawn(const svg::record::List& list, float width, f
 
 	display::draw::bitmap_options target;
 	target.target = true;
+
 	display::draw::bitmap_options readable;
 	readable.cpu_read = true;
+
 	const auto bitmap = context->create_bitmap(w, h, target);
 	const auto back = context->create_bitmap(w, h, readable);
 	if(!bitmap || !back) return pixels;
@@ -122,6 +124,7 @@ static std::vector<uint32_t> drawn(const svg::record::List& list, float width, f
 	context->begin_draw();
 	context->set_transform({});
 	context->clear({1, 1, 1, 1});
+
 	for(int i = 0; i < times; ++i)
 		svg::drawList(*context, list, display::draw::matrix::scale(scale, scale), width, height);
 
@@ -147,6 +150,7 @@ static int largestDifference(const std::vector<uint32_t>& a, const std::vector<u
 	int worst = 0;
 	const uint8_t* p = reinterpret_cast<const uint8_t*>(a.data());
 	const uint8_t* q = reinterpret_cast<const uint8_t*>(b.data());
+
 	for(size_t i = 0; i < a.size() * 4; ++i)
 		worst = std::max(worst, std::abs(p[i] - q[i]));
 
@@ -185,6 +189,7 @@ static void testScene(const Scene& scene, const char* folder)
 	std::string file = scene.name;
 	std::erase(file, ',');
 	std::ranges::replace(file, ' ', '-');
+
 	const auto expected = display::load_image(std::string(SVG_TEST_PICTURES "/") + file + ".png", display::pixel_format::pbgra8);
 	if(expected.width != kWidth || expected.height != kHeight) return check(false, scene.name + std::string(": has a picture"));
 
@@ -216,6 +221,40 @@ static void testScene(const Scene& scene, const char* folder)
 	check(drawing.writeToPng(path + ".png"), scene.name + std::string(": written"));
 }
 
+// a pixel of renderToBitmap()
+static void checkPixel(const std::string& body, int x, int y, uint32_t expected, const char* name)
+{
+	const auto document =
+		svg::Document::loadFromData(R"svg(<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">)svg" + body + "</svg>");
+	const svg::Bitmap bitmap = document ? svg::renderToBitmap(*document) : svg::Bitmap();
+	if(bitmap.isNull()) return check(false, name);
+
+	uint32_t pixel = 0;
+	std::memcpy(&pixel, bitmap.data() + y * bitmap.stride() + x * 4, 4);
+
+	int worst = 0;
+	for(int shift : {0, 8, 16, 24})
+		worst = std::max(worst, std::abs(static_cast<int>(pixel >> shift & 0xff) - static_cast<int>(expected >> shift & 0xff)));
+
+	if(worst > 2) std::printf("     %08x\n", pixel);
+	check(worst <= 2, name);
+}
+
+static void testPixels()
+{
+	checkPixel(R"svg(<defs><rect id="r" width="50" height="50" fill="#f00"/><g id="g"><use href="#r" fill-opacity="0.5"/></g></defs>
+        <use href="#g"/>)svg",
+	           20, 20, 0x80800000, "a nested use is drawn once");
+	checkPixel(R"svg(<path d="M0 0h50v50h-50z" color="#f00" fill="currentColor"/>)svg", 20, 20, 0xffff0000,
+	           "currentColor of its own color");
+
+	// a radius far over the image's size: all of the region, 38 to 62, takes the colour, or none of it
+	const std::string huge = R"svg(<rect x="40" y="40" width="20" height="20" fill="#f00" filter="url(#f)"/><filter id="f">)svg";
+	checkPixel(huge + R"svg(<feMorphology operator="dilate" radius="1e9"/></filter>)svg", 39, 39, 0xffff0000, "a huge dilate");
+	checkPixel(huge + R"svg(<feMorphology operator="erode" radius="1e39"/></filter>)svg", 50, 50, 0, "a huge erode");
+	checkPixel(huge + R"svg(<feGaussianBlur stdDeviation="1e9"/></filter>)svg", 5, 5, 0, "a huge blur");
+}
+
 static void benchScene(const Scene& scene)
 {
 	constexpr int kTimes = 300;
@@ -233,6 +272,7 @@ static void benchScene(const Scene& scene)
 	const auto start = Clock::now();
 	drawn(*list, 120, 100, 2, kTimes);
 	const auto middle = Clock::now();
+
 	for(int i = 0; i < 20; ++i)
 		svg::renderToBitmap(*document, kWidth, kHeight);
 
@@ -267,6 +307,8 @@ int main(int argc, char** argv)
 
 	for(const Scene& scene : scenes())
 		testScene(scene, argc > 1 ? argv[1] : nullptr);
+
+	testPixels();
 
 	std::printf("%s\n", failures ? "failed" : "all passed");
 	return failures;

@@ -57,7 +57,6 @@ namespace yurba::svg
 				void* m_closure;
 		};
 
-		// a glyph's outline as a path
 		class OutlineSink
 			: public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDWriteGeometrySink>
 		{
@@ -114,6 +113,7 @@ namespace yurba::svg
 			const Glyph& glyph(char32_t c)
 			{
 				std::lock_guard lock(m_lock);
+
 				const auto [known, added] = m_glyphs.try_emplace(c);
 				Glyph& glyph = known->second;
 				if(!added) return glyph;
@@ -125,8 +125,10 @@ namespace yurba::svg
 					return glyph;
 
 				glyph.advance = static_cast<float>(metrics.advanceWidth);
+
 				const auto sink = Microsoft::WRL::Make<OutlineSink>(glyph.outline);
 				m_face->GetGlyphRunOutline(m_metrics.designUnitsPerEm, &index, nullptr, nullptr, 1, FALSE, FALSE, sink.Get());
+
 				return glyph;
 			}
 
@@ -168,6 +170,7 @@ namespace yurba::svg
 	{
 		const auto owner = Microsoft::WRL::Make<BytesOwner>(destroy, closure);
 		const DirectWrite& d = directWrite();
+
 		ComPtr<IDWriteFontFile> file;
 		if(!d.memory ||
 		   FAILED(d.memory->CreateInMemoryFontFileReference(d.factory.Get(), data, static_cast<UINT32>(length), owner.Get(), &file)))
@@ -190,6 +193,7 @@ namespace yurba::svg
 		UINT32 index = 0;
 		BOOL exists = FALSE;
 		ComPtr<IDWriteFont> font;
+
 		collection->FindFamilyName(family.c_str(), &index, &exists);
 		if(exists)
 		{
@@ -201,11 +205,13 @@ namespace yurba::svg
 		{
 			// names like Segoe UI Semibold, a weight of another family here
 			ComPtr<IDWriteGdiInterop> gdi;
+
 			LOGFONTW wanted{};
 			wanted.lfWeight = weight;
 			wanted.lfItalic = italic;
 			wanted.lfCharSet = DEFAULT_CHARSET;
 			family.copy(wanted.lfFaceName, LF_FACESIZE - 1);
+
 			if(SUCCEEDED(factory->GetGdiInterop(&gdi))) gdi->CreateFontFromLOGFONT(&wanted, &font);
 		}
 
@@ -227,6 +233,7 @@ namespace yurba::svg
 	FontFace FontFaceCache::getFontFace(const std::string& family, bool bold, bool italic)
 	{
 		std::lock_guard lock(m_lock);
+
 		const FontFace face = find(family, bold, italic);
 		if(!face.isNull()) return face;
 
@@ -235,6 +242,7 @@ namespace yurba::svg
 		                                                                       {"monospace", "Courier New"},
 		                                                                       {"cursive", "Comic Sans MS"},
 		                                                                       {"fantasy", "Impact"}};
+
 		for(const auto& [name, font] : generic)
 			if(family.empty() || family == name) return find(font, bold, italic);
 

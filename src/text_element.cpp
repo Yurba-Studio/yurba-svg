@@ -60,6 +60,7 @@ namespace yurba::svg
 	{
 		auto offset = element->baseline_offset();
 		auto parent = element->parentElement();
+
 		while(parent->isTextPositioningElement())
 		{
 			offset += toSVGTextPositioningElement(parent)->baseline_offset();
@@ -174,6 +175,7 @@ namespace yurba::svg
 			void build(const Path& path)
 			{
 				Point current;
+
 				path.flatten(
 					[&](PathCommand command, const Point& p)
 					{
@@ -272,6 +274,7 @@ namespace yurba::svg
 	{
 		float chunkLength = 0;
 		const SVGTextFragment* lastFragment = nullptr;
+
 		for(auto it = begin; it != end; ++it)
 		{
 			const SVGTextFragment& fragment = *it;
@@ -420,6 +423,7 @@ namespace yurba::svg
 
 			SVGTextFragment fragment(element);
 			fragment.path = textPath;
+
 			auto recordTextFragment = [&](auto startOffset, auto endOffset)
 			{
 				auto text = wholeText.substr(startOffset, endOffset - startOffset);
@@ -473,8 +477,8 @@ namespace yurba::svg
 					startOffset = textOffset;
 				}
 
-				auto startsNewTextChunk =
-					(pathStart || characterPosition.x || characterPosition.y) && textOffset == textPosition.startOffset;
+				const bool startsNewTextChunk =
+					characterPosition.x || characterPosition.y || (pathStart && textOffset == textPosition.startOffset);
 
 				if(startsNewTextChunk || shouldStartNewFragment || !didStartTextFragment)
 				{
@@ -564,6 +568,7 @@ namespace yurba::svg
 		for(int k = 0; k < more; ++k, ++i)
 		{
 			if(i >= text.length() || (static_cast<uint8_t>(text[i]) & 0xc0) != 0x80) return 0xfffd;
+
 			c = c << 6 | (static_cast<uint8_t>(text[i]) & 0x3f);
 		}
 
@@ -640,6 +645,7 @@ namespace yurba::svg
 		auto dxListSize = dxList.size();
 		auto dyListSize = dyList.size();
 		auto rotateListSize = rotateList.size();
+
 		if(!xListSize && !yListSize && !dxListSize && !dyListSize && !rotateListSize)
 		{
 			return;
@@ -647,6 +653,7 @@ namespace yurba::svg
 
 		LengthContext lengthContext(element);
 		std::optional<float> lastRotation;
+
 		for(auto offset = position.startOffset; offset < position.endOffset; ++offset)
 		{
 			auto index = offset - position.startOffset;
@@ -803,9 +810,9 @@ namespace yurba::svg
 		newState.endGroup(blendInfo);
 	}
 
-	Rect SVGTextElement::boundingBox(bool includeStroke) const
+	Rect SVGTextElement::contentBox(bool includeStroke) const
 	{
-		auto boundingBox = Rect::Invalid;
+		auto box = Rect::Invalid;
 		for(const auto& fragment : m_fragments)
 		{
 			if(fragment.hidden) continue;
@@ -817,11 +824,10 @@ namespace yurba::svg
 			auto fragmentRect = Rect(fragment.x, fragment.y - font.ascent(), fragment.width, fragment.height);
 			if(includeStroke && stroke.isRenderable()) fragmentRect.inflate(fragment.element->stroke_width() / 2.f);
 
-			boundingBox.unite(fragmentTranform.mapRect(fragmentRect));
+			box.unite(fragmentTranform.mapRect(fragmentRect));
 		}
 
-		if(!boundingBox.isValid()) boundingBox = Rect::Empty;
-		return boundingBox;
+		return box;
 	}
 
 } // namespace yurba::svg

@@ -9,7 +9,7 @@ namespace yurba::svg::record
 
 	namespace
 	{
-		constexpr int kMaxDepth = 32;
+		constexpr int kMaxDepth = 128;
 		constexpr int kMaxImageSide = 1 << 15;
 
 		class Writer
@@ -55,6 +55,7 @@ namespace yurba::svg::record
 		void Writer::command(const Command& c)
 		{
 			value(c.type);
+
 			switch(c.type)
 			{
 			case Command::Save:
@@ -123,6 +124,7 @@ namespace yurba::svg::record
 
 			value(p.values);
 			value(p.matrix);
+
 			if(p.type == Paint::Pattern)
 			{
 				value(p.opacity);
@@ -150,6 +152,7 @@ namespace yurba::svg::record
 		{
 			value(f.reach);
 			value(static_cast<uint32_t>(f.steps.size()));
+
 			for(const Filter::Step& step : f.steps)
 			{
 				value(step.type);
@@ -256,6 +259,7 @@ namespace yurba::svg::record
 			m_commands -= count;
 			list.commands.resize(count);
 			list.count = count;
+
 			for(Command& c : list.commands)
 			{
 				if(!command(c, list, depth)) return false;
@@ -389,10 +393,12 @@ namespace yurba::svg::record
 
 			m_commands -= count;
 			f->steps.resize(count);
+
 			for(size_t i = 0; i < f->steps.size(); ++i)
 			{
 				Filter::Step& step = f->steps[i];
 				uint32_t inputs = 0;
+
 				if(!choice(step.type, Filter::Step::Merge) || !value(step.mode) || !choice(step.linear, 1) ||
 				   !size(inputs, sizeof(int32_t)))
 					return false;

@@ -47,13 +47,19 @@ namespace yurba::svg
 				  m_parent(&parent),
 				  m_currentTransform(parent.currentTransform() * localTransform),
 				  m_mode(parent.mode()),
+				  m_referenced(parent.isReferenced() || element->id() == ElementID::Marker),
 				  m_canvas(parent.canvas())
 			{
 			}
 
 			SVGRenderState(const SVGElement* element, const SVGRenderState* parent, const Transform& currentTransform, SVGRenderMode mode,
 			               std::shared_ptr<Canvas> canvas)
-				: m_element(element), m_parent(parent), m_currentTransform(currentTransform), m_mode(mode), m_canvas(std::move(canvas))
+				: m_element(element),
+				  m_parent(parent),
+				  m_currentTransform(currentTransform),
+				  m_mode(mode),
+				  m_referenced(parent != nullptr),
+				  m_canvas(std::move(canvas))
 			{
 			}
 
@@ -75,6 +81,10 @@ namespace yurba::svg
 
 			Rect paintBoundingBox() const { return m_element->paintBoundingBox(); }
 
+			// inside a pattern, a mask, a clip or a marker
+			bool isReferenced() const { return m_referenced; }
+
+			// true for a nesting too deep to draw as well
 			bool hasCycleReference(const SVGElement* element) const;
 
 			void beginGroup(const SVGBlendInfo& blendInfo);
@@ -85,6 +95,7 @@ namespace yurba::svg
 			const SVGRenderState* m_parent;
 			const Transform m_currentTransform;
 			const SVGRenderMode m_mode;
+			const bool m_referenced;
 			std::shared_ptr<Canvas> m_canvas;
 	};
 

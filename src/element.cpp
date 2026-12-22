@@ -79,8 +79,10 @@ namespace yurba::svg
 		m_data.assign(data);
 	}
 
-	std::unique_ptr<SVGNode> SVGTextNode::clone(bool deep) const
+	std::unique_ptr<SVGNode> SVGTextNode::clone(int) const
 	{
+		if(!rootElement()->takeCopy(m_data.size())) return nullptr;
+
 		auto node = std::make_unique<SVGTextNode>(document());
 		node->setData(m_data);
 		return node;
@@ -280,11 +282,13 @@ namespace yurba::svg
 		auto it = children.begin();
 		auto end = children.end();
 		SVGElement* element = nullptr;
+
 		for(; it != end; ++it)
 		{
 			SVGNode* node = &**it;
 			if(node->isTextNode()) continue;
 			if(node == this) return element;
+
 			element = static_cast<SVGElement*>(node);
 		}
 
@@ -300,11 +304,13 @@ namespace yurba::svg
 		auto it = children.rbegin();
 		auto end = children.rend();
 		SVGElement* element = nullptr;
+
 		for(; it != end; ++it)
 		{
 			SVGNode* node = &**it;
 			if(node->isTextNode()) continue;
 			if(node == this) return element;
+
 			element = static_cast<SVGElement*>(node);
 		}
 
@@ -330,46 +336,50 @@ namespace yurba::svg
 		return &*m_children.back();
 	}
 
-	Rect SVGElement::fillBoundingBox() const
+	Rect SVGElement::contentBox(bool stroke) const
 	{
-		auto fillBoundingBox = Rect::Invalid;
+		auto box = Rect::Invalid;
 		for(const auto& child : m_children)
 		{
 			if(auto element = toSVGElement(child); element && !element->isHiddenElement())
 			{
-				fillBoundingBox.unite(element->localTransform().mapRect(element->fillBoundingBox()));
+				box.unite(element->localTransform().mapRect(element->contentBox(stroke)));
 			}
 		}
 
-		if(!fillBoundingBox.isValid()) fillBoundingBox = Rect::Empty;
-		return fillBoundingBox;
+		return box;
+	}
+
+	Rect SVGElement::fillBoundingBox() const
+	{
+		const auto box = contentBox(false);
+		return box.isValid() ? box : Rect::Empty;
 	}
 
 	Rect SVGElement::strokeBoundingBox() const
 	{
-		auto strokeBoundingBox = Rect::Invalid;
-		for(const auto& child : m_children)
-		{
-			if(auto element = toSVGElement(child); element && !element->isHiddenElement())
-			{
-				strokeBoundingBox.unite(element->localTransform().mapRect(element->strokeBoundingBox()));
-			}
-		}
-
-		if(!strokeBoundingBox.isValid()) strokeBoundingBox = Rect::Empty;
-		return strokeBoundingBox;
+		const auto box = contentBox(true);
+		return box.isValid() ? box : Rect::Empty;
 	}
 
 	Rect SVGElement::paintBoundingBox() const
 	{
 		if(m_paintBoundingBox.isValid()) return m_paintBoundingBox;
 
+		// clips, masks and markers refer to each other: a long chain of them must not use up the stack
+		constexpr int kMaxReferences = 32;
+		static thread_local int references = 0;
+		if(references >= kMaxReferences) return Rect::Empty;
+
+		++references;
 		m_paintBoundingBox = Rect::Empty;
 		m_paintBoundingBox = strokeBoundingBox();
 		assert(m_paintBoundingBox.isValid());
 
 		if(m_clipper) m_paintBoundingBox.intersect(m_clipper->clipBoundingBox(this));
 		if(m_masker) m_paintBoundingBox.intersect(m_masker->maskBoundingBox(this));
+
+		--references;
 		return m_paintBoundingBox;
 	}
 
@@ -438,6 +448,7 @@ namespace yurba::svg
 
 				if(static_cast<const SVGGeometryElement*>(this)->containsPoint(point.x, point.y, m_pointer_events, 0.5f / scale))
 					return this;
+
 				return nullptr;
 			}
 
@@ -477,6 +488,7 @@ namespace yurba::svg
 			auto element = static_cast<const SVGSVGElement*>(this);
 			const auto& viewBox = element->viewBox();
 			if(viewBox.value().isValid()) return viewBox.value().size();
+
 			return Size(300, 150);
 		}
 
@@ -495,23 +507,35 @@ namespace yurba::svg
 		return parent->currentViewportSize();
 	}
 
-	void SVGElement::cloneChildren(SVGElement* parentElement) const
+	void SVGElement::cloneChildren(SVGElement* parentElement, int depth) const
 	{
 		for(const auto& child : m_children)
 		{
-			parentElement->addChild(child->clone(true));
+			auto copy = child->clone(depth + 1);
+			if(copy == nullptr) return;
+
+			parentElement->addChild(std::move(copy));
 		}
 	}
 
-	std::unique_ptr<SVGNode> SVGElement::clone(bool deep) const
+	static size_t attributeBytes(const SVGElement* element)
 	{
+		size_t bytes = 0;
+		for(const auto& attribute : element->attributes())
+			bytes += attribute.value().size();
+
+		return bytes;
+	}
+
+	std::unique_ptr<SVGNode> SVGElement::clone(int depth) const
+	{
+		if(depth > kMaxDepth || !rootElement()->takeCopy(attributeBytes(this))) return nullptr;
+
 		auto element = SVGElement::create(document(), m_id);
 		element->setAttributes(m_attributes);
 
-		if(deep)
-		{
-			cloneChildren(element.get());
-		}
+		// a <use> makes its content itself when it is built
+		if(m_id != ElementID::Use) cloneChildren(element.get(), depth);
 
 		return element;
 	}
@@ -566,6 +590,8 @@ namespace yurba::svg
 		{
 			if(auto element = toSVGElement(child))
 			{
+				if(state.isReferenced() && !rootElement()->takeReferenced(element->recordedPoints())) return;
+
 				element->render(state);
 			}
 		}
@@ -578,6 +604,7 @@ namespace yurba::svg
 	bool SVGElement::isHiddenElement() const
 	{
 		if(isDisplayNone() || m_skipped) return true;
+
 		switch(m_id)
 		{
 		case ElementID::Defs:
@@ -598,7 +625,7 @@ namespace yurba::svg
 	bool SVGElement::isPointableElement() const
 	{
 		// fully transparent elements are still hit
-		if(m_pointer_events != PointerEvents::None && m_visibility != Visibility::Hidden && m_display != Display::None)
+		if(m_pointer_events != PointerEvents::None && m_visibility == Visibility::Visible && m_display != Display::None)
 		{
 			switch(m_id)
 			{
@@ -662,6 +689,7 @@ namespace yurba::svg
 	{
 		if(!isRenderable()) return false;
 		if(m_element) return m_element->applyPaint(state, m_opacity);
+
 		state->setColor(m_color.colorWithAlpha(m_opacity));
 		return true;
 	}
@@ -755,6 +783,28 @@ namespace yurba::svg
 		return it->second;
 	}
 
+	static bool take(size_t& left, size_t count)
+	{
+		if(count > left)
+		{
+			left = 0;
+			return false;
+		}
+
+		left -= count;
+		return true;
+	}
+
+	bool SVGRootElement::takeCopy(size_t bytes)
+	{
+		return take(m_copiesLeft, 1 + bytes / 1024);
+	}
+
+	bool SVGRootElement::takeReferenced(size_t points)
+	{
+		return take(m_referencedLeft, 1 + points / 64);
+	}
+
 	void SVGRootElement::addElementById(const std::string& id, SVGElement* element)
 	{
 		m_idCache.emplace(id, element);
@@ -765,6 +815,7 @@ namespace yurba::svg
 		SVGSVGElement::layout(state);
 
 		LengthContext lengthContext(this);
+
 		if(!width().isPercent())
 		{
 			m_intrinsicWidth = lengthContext.valueForLength(width());
@@ -895,13 +946,19 @@ namespace yurba::svg
 		if(targetElement == this || isDisallowedElement(targetElement)) return nullptr;
 
 		const auto& idAttr = targetElement->getAttribute(PropertyID::Id);
+
+		int depth = 1;
 		auto parent = parentElement();
 		while(parent)
 		{
+			++depth;
 			auto attribute = parent->findAttribute(PropertyID::Id);
 			if(attribute && idAttr == attribute->value()) return nullptr;
+
 			parent = parent->parentElement();
 		}
+
+		if(depth >= kMaxDepth || !rootElement()->takeCopy(attributeBytes(targetElement))) return nullptr;
 
 		auto tagId = targetElement->id();
 		if(tagId == ElementID::Symbol)
@@ -923,7 +980,8 @@ namespace yurba::svg
 			}
 		}
 
-		if(newElement->id() != ElementID::Use) targetElement->cloneChildren(newElement.get());
+		if(newElement->id() != ElementID::Use) targetElement->cloneChildren(newElement.get(), depth + 1);
+
 		return newElement;
 	}
 
@@ -940,7 +998,7 @@ namespace yurba::svg
 		addProperty(m_height);
 	}
 
-	Rect SVGForeignObjectElement::fillBoundingBox() const
+	Rect SVGForeignObjectElement::contentBox(bool) const
 	{
 		LengthContext lengthContext(this);
 		return Rect(lengthContext.valueForLength(m_x), lengthContext.valueForLength(m_y), lengthContext.valueForLength(m_width),
@@ -962,18 +1020,13 @@ namespace yurba::svg
 		addProperty(m_preserveAspectRatio);
 	}
 
-	Rect SVGImageElement::fillBoundingBox() const
+	Rect SVGImageElement::contentBox(bool) const
 	{
 		LengthContext lengthContext(this);
 		const Rect viewportRect = {lengthContext.valueForLength(m_x), lengthContext.valueForLength(m_y),
 		                           lengthContext.valueForLength(m_width), lengthContext.valueForLength(m_height)};
 
 		return viewportRect;
-	}
-
-	Rect SVGImageElement::strokeBoundingBox() const
-	{
-		return fillBoundingBox();
 	}
 
 	void SVGImageElement::render(SVGRenderState& state) const
@@ -1195,6 +1248,7 @@ namespace yurba::svg
 			if(shapeElement == nullptr)
 			{
 				if(element->id() != ElementID::Use) continue;
+
 				clipTransform.multiply(element->localTransform());
 				shapeElement = toSVGGeometryElement(element->firstChild());
 			}
@@ -1224,6 +1278,7 @@ namespace yurba::svg
 				if(element->isTextPositioningElement()) return true;
 				if(element->id() != ElementID::Use) continue;
 				if(element->clipper()) return true;
+
 				shapeElement = toSVGGeometryElement(element->firstChild());
 			}
 

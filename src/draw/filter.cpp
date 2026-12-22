@@ -16,6 +16,8 @@ namespace yurba::svg
 	{
 		// the largest radius of a morphology effect
 		constexpr int kMaxRadius = 49;
+		// in pixels; Chrome's limit too
+		constexpr float kMaxDeviation = 532;
 
 		struct ColorTables
 		{
@@ -29,6 +31,7 @@ namespace yurba::svg
 						const float c = i / 255.0f;
 						const float toLinear = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
 						const float toSrgb = c <= 0.0031308f ? c * 12.92f : 1.055f * std::pow(c, 1 / 2.4f) - 0.055f;
+
 						for(int channel = 0; channel < 3; ++channel)
 						{
 							linear[channel][i] = toLinear;
@@ -75,7 +78,7 @@ namespace yurba::svg
 				ImagePtr offset(const ImagePtr& image, float dx, float dy);
 				ImagePtr table(const ImagePtr& image, const std::vector<float>& values);
 				ImagePtr matrix(const ImagePtr& image, const std::vector<float>& values);
-				ImagePtr morphology(ImagePtr image, int rx, int ry, bool dilate);
+				ImagePtr morphology(ImagePtr image, float radiusX, float radiusY, bool dilate);
 				ImagePtr composite(const ImagePtr& in, const ImagePtr& in2, const Step& step);
 				ImagePtr blend(const ImagePtr& in, const ImagePtr& in2, uint8_t mode);
 				ImagePtr merge(const std::vector<ImagePtr>& images);
@@ -112,6 +115,7 @@ namespace yurba::svg
 			if(result.linear == linear) return result.image;
 
 			static const ColorTables tables;
+
 			draw::effect_ptr effect = make(draw::effect::kind::table_transfer, {result.image});
 			if(effect) effect->set_tables(linear ? tables.linear : tables.srgb);
 			return effect;
@@ -150,6 +154,9 @@ namespace yurba::svg
 
 		ImagePtr FilterRun::blur(ImagePtr image, float x, float y)
 		{
+			x = std::min(x, kMaxDeviation);
+			y = std::min(y, kMaxDeviation);
+
 			if(x == y)
 			{
 				if(x <= 0) return image;
@@ -205,8 +212,12 @@ namespace yurba::svg
 			return cropped(effect);
 		}
 
-		ImagePtr FilterRun::morphology(ImagePtr image, int rx, int ry, bool dilate)
+		ImagePtr FilterRun::morphology(ImagePtr image, float radiusX, float radiusY, bool dilate)
 		{
+			// one as large as the image takes in all of it
+			int rx = static_cast<int>(std::clamp(radiusX, 0.0f, static_cast<float>(m_width)));
+			int ry = static_cast<int>(std::clamp(radiusY, 0.0f, static_cast<float>(m_height)));
+
 			while(rx > 0 || ry > 0)
 			{
 				const int x = std::min(rx, kMaxRadius);
@@ -292,7 +303,7 @@ namespace yurba::svg
 			case Step::Matrix:
 				return matrix(in[0], v);
 			case Step::Morphology:
-				return morphology(in[0], static_cast<int>(v[0] * m_scaleX), static_cast<int>(v[1] * m_scaleY), step.mode != 0);
+				return morphology(in[0], v[0] * m_scaleX, v[1] * m_scaleY, step.mode != 0);
 			case Step::Composite:
 				return composite(in[0], in[1], step);
 			case Step::Blend:
@@ -337,6 +348,7 @@ namespace yurba::svg
 		m[3] = 0.2125f;
 		m[7] = 0.7154f;
 		m[11] = 0.0721f;
+
 		luminance->set_input(0, image.get());
 		luminance->set_color_matrix(m, true);
 

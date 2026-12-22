@@ -255,6 +255,7 @@ namespace yurba::svg
 	bool Element::foreignObjectBox(Box& box) const
 	{
 		if(m_node == nullptr || element()->id() != ElementID::ForeignObject) return false;
+
 		box = element(true)->fillBoundingBox();
 		return true;
 	}
@@ -294,6 +295,7 @@ namespace yurba::svg
 			if(!shape->isGeometryElement())
 			{
 				if(shape->id() != ElementID::Use) continue;
+
 				shapeTransform.multiply(shape->localTransform());
 				shape = toSVGElement(shape->firstChild());
 				if(shape == nullptr || !shape->isGeometryElement()) continue;
@@ -310,7 +312,9 @@ namespace yurba::svg
 			{
 				static constexpr const char* names[] = {"M ", "L ", "C ", "Z "};
 				static constexpr int counts[] = {1, 1, 3, 0};
+
 				const auto command = static_cast<size_t>(it.currentSegment(points));
+
 				data += names[command];
 				for(int i = 0; i < counts[command]; ++i)
 				{
@@ -330,6 +334,7 @@ namespace yurba::svg
 	bool Element::rendered() const
 	{
 		if(m_node == nullptr) return false;
+
 		for(const SVGElement* e = element(true); e; e = e->parentElement())
 		{
 			if(e->isHiddenElement()) return false;
@@ -357,6 +362,7 @@ namespace yurba::svg
 			auto step = toSVGElement(child);
 			if(step == nullptr) continue;
 			if(blur || step->id() != ElementID::FeGaussianBlur) return Filter::Other;
+
 			blur = step;
 		}
 
@@ -443,6 +449,7 @@ namespace yurba::svg
 	{
 		std::unique_ptr<Document> document(new Document);
 		if(!document->parse(data, length)) return nullptr;
+
 		return document;
 	}
 
@@ -474,8 +481,11 @@ namespace yurba::svg
 	std::shared_ptr<const record::List> Document::record() const
 	{
 		auto root = rootElement(true);
+		root->resetReferenced();
+
 		const auto canvas = std::make_shared<Canvas>(Rect(0, 0, root->intrinsicWidth(), root->intrinsicHeight()));
 		SVGRenderState state(nullptr, nullptr, Matrix(), SVGRenderMode::Painting, canvas);
+
 		root->render(state);
 		return canvas->takeRecord();
 	}
@@ -500,9 +510,6 @@ namespace yurba::svg
 		if(layoutIfNeeded) m_rootElement->layoutIfNeeded();
 		return m_rootElement.get();
 	}
-
-	Document::Document(Document&&) = default;
-	Document& Document::operator=(Document&&) = default;
 
 	Document::Document() = default;
 	Document::~Document() = default;

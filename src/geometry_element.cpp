@@ -23,9 +23,17 @@ namespace yurba::svg
 	{
 	}
 
+	Rect SVGGeometryElement::contentBox(bool stroke) const
+	{
+		if(m_path.isEmpty()) return Rect::Invalid;
+
+		return stroke ? strokeBoundingBox() : m_fillBoundingBox;
+	}
+
 	Rect SVGGeometryElement::strokeBoundingBox() const
 	{
 		auto strokeBoundingBox = fillBoundingBox();
+
 		if(m_stroke.isRenderable())
 		{
 			float capLimit = m_strokeData.lineWidth() / 2.f;
@@ -216,6 +224,7 @@ namespace yurba::svg
 		int index = 0;
 		std::array<Point, 3> points;
 		PathIterator it(m_path);
+
 		while(!it.isDone())
 		{
 			switch(it.currentSegment(points))
@@ -243,7 +252,6 @@ namespace yurba::svg
 				inslopePoints[0] = origin;
 				inslopePoints[1] = points[0];
 				origin = startPoint;
-				startPoint = Point();
 				break;
 			}
 
@@ -272,6 +280,7 @@ namespace yurba::svg
 					auto inangle = 180.f * std::atan2(inslope.y, inslope.x) / kPi;
 					auto outangle = 180.f * std::atan2(outslope.y, outslope.x) / kPi;
 					if(std::abs(inangle - outangle) > 180.f) inangle += 360.f;
+
 					auto angle = (inangle + outangle) * 0.5f;
 
 					positions.emplace_back(markerMid, origin, angle);
@@ -343,7 +352,7 @@ namespace yurba::svg
 
 		path.moveTo(x1, y1);
 		path.lineTo(x2, y2);
-		return Rect(x1, y1, x2 - x1, y2 - y1);
+		return path.boundingRect();
 	}
 
 	SVGRectElement::SVGRectElement(Document* document)

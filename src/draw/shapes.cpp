@@ -74,6 +74,7 @@ namespace yurba::svg
 				{
 				case 0:
 					if(p + 2 > end) break;
+
 					open = false;
 					start = {p[0], p[1]};
 					begin();
@@ -82,6 +83,7 @@ namespace yurba::svg
 
 				case 1:
 					if(p + 2 > end) break;
+
 					begin();
 					path.line_to({p[0], p[1]});
 					p += 2;
@@ -89,6 +91,7 @@ namespace yurba::svg
 
 				case 2:
 					if(p + 6 > end) break;
+
 					begin();
 					path.cubic_to({p[0], p[1]}, {p[2], p[3]}, {p[4], p[5]});
 					p += 6;
@@ -169,6 +172,7 @@ namespace yurba::svg
 			shape->path = makePath(command);
 			if(command.type == Command::Stroke) shape->stroke = makeStroke(command);
 			if(command.type != Command::Stroke) shape->isRect = rectOf(command, shape->rect);
+
 			command.cache = shape;
 		}
 
@@ -234,6 +238,7 @@ namespace yurba::svg
 		made->generation = context.generation();
 		made->bitmap = context.create_bitmap(static_cast<uint32_t>(image.width), static_cast<uint32_t>(image.height), {}, image.pixels,
 		                                     static_cast<uint32_t>(image.stride));
+
 		setCached(image.cache, made);
 		return made->bitmap;
 	}

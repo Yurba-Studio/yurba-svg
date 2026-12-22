@@ -115,7 +115,7 @@ namespace yurba::svg
 			float m_stroke_opacity = 1.f;
 			float m_stop_opacity = 1.f;
 			float m_stroke_miterlimit = 4.f;
-			float m_font_size = 12.f;
+			float m_font_size = 16.f;
 
 			Length m_letter_spacing{0.f, LengthUnits::None};
 			Length m_word_spacing{0.f, LengthUnits::None};

@@ -450,6 +450,8 @@ namespace yurba::svg
 
 			Rect boundingRect() const;
 			bool isEmpty() const;
+			// in points
+			size_t size() const;
 
 			bool isNull() const { return m_data == nullptr; }
 
@@ -457,6 +459,7 @@ namespace yurba::svg
 			bool parse(const char* data, size_t length);
 
 			using LineVisitor = std::function<void(PathCommand command, const Point& point)>;
+
 			// the path with its curves as lines: MoveTo, LineTo and Close
 			void flatten(const LineVisitor& visit) const;
 

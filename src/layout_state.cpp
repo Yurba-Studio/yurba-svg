@@ -22,6 +22,7 @@ namespace yurba::svg
 		{
 			return static_cast<int>(std::lround(v * 255));
 		};
+
 		return Color(byte(color->r), byte(color->g), byte(color->b), byte(color->a));
 	}
 
@@ -63,8 +64,10 @@ namespace yurba::svg
 
 			skipOptionalSpaces(input);
 			if(!skipDelimiter(input, delim)) return false;
+
 			break;
 		}
+
 		case '#':
 		{
 			input.remove_prefix(1);
@@ -100,6 +103,7 @@ namespace yurba::svg
 			// transparent still counts as painted for hit testing
 			auto value = input;
 			auto valid = input.compare("none") != 0 && parseColorValue(value, state) && value.empty();
+
 			paint.setPainted(valid);
 			return paint;
 		}
@@ -167,7 +171,19 @@ namespace yurba::svg
 
 	static float parseFontSize(std::string_view input, const SVGLayoutState* state)
 	{
-		auto length = parseLength(input, LengthNegativeMode::Forbid, Length(12, LengthUnits::None));
+		static const SVGEnumerationEntry<int> keywords[] = {{9, "xx-small"}, {10, "x-small"}, {13, "small"},    {16, "medium"},
+		                                                    {18, "large"},   {24, "x-large"}, {32, "xx-large"}, {48, "xxx-large"}};
+
+		for(const auto& [size, name] : keywords)
+		{
+			if(input == name) return static_cast<float>(size);
+		}
+
+		if(input == "larger") return state->font_size() * 1.2f;
+		if(input == "smaller") return state->font_size() / 1.2f;
+
+		// a wrong one leaves the inherited size
+		auto length = parseLength(input, LengthNegativeMode::Forbid, Length(state->font_size(), LengthUnits::None));
 
 		if(length.units() == LengthUnits::Percent) return length.value() * state->font_size() / 100.f;
 		if(length.units() == LengthUnits::Ex) return length.value() * state->font_size() / 2.f;
@@ -398,6 +414,14 @@ namespace yurba::svg
 		  m_marker_end(parent.marker_end()),
 		  m_font_family(parent.font_family())
 	{
+		// the currentColor of the other properties
+		if(const auto* attribute = element->findAttribute(PropertyID::Color))
+		{
+			std::string_view input(attribute->value());
+			stripLeadingAndTrailingSpaces(input);
+			if(!input.empty() && input != "inherit") m_color = parseColor(input, this, Color::Black);
+		}
+
 		for(const auto& attribute : element->attributes())
 		{
 			std::string_view input(attribute.value());
@@ -412,10 +436,6 @@ namespace yurba::svg
 
 			case PropertyID::Stroke:
 				m_stroke = parsePaint(input, this, Color::Transparent);
-				break;
-
-			case PropertyID::Color:
-				m_color = parseColor(input, this, Color::Black);
 				break;
 
 			case PropertyID::Stop_Color:
@@ -595,6 +615,7 @@ namespace yurba::svg
 				auto quote = family.front();
 				family.remove_prefix(1);
 				if(!family.empty() && family.back() == quote) family.remove_suffix(1);
+
 				stripLeadingAndTrailingSpaces(family);
 			}
 

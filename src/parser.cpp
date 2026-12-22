@@ -72,8 +72,8 @@ namespace yurba::svg
 
 	struct Declaration
 	{
-			int specificity;
-			PropertyID id;
+			PropertyID id{PropertyID::Unknown};
+			bool important{false};
 			std::string value;
 	};
 
@@ -140,6 +140,7 @@ namespace yurba::svg
 		while(!input.empty())
 		{
 			skipOptionalSpaces(input);
+
 			std::string_view start(input);
 			while(!input.empty() && !IS_WS(input.front()))
 				input.remove_prefix(1);
@@ -185,39 +186,48 @@ namespace yurba::svg
 		return false;
 	}
 
-	static bool matchSimpleSelector(const SimpleSelector& selector, const SVGElement* element);
+	static bool matchSelector(const Selector& selector, const SVGElement* element);
+
+	static bool isFirstOfType(const SVGElement* element)
+	{
+		for(auto sibling = element->previousElement(); sibling; sibling = sibling->previousElement())
+		{
+			if(sibling->id() == element->id()) return false;
+		}
+
+		return true;
+	}
+
+	static bool isLastOfType(const SVGElement* element)
+	{
+		for(auto sibling = element->nextElement(); sibling; sibling = sibling->nextElement())
+		{
+			if(sibling->id() == element->id()) return false;
+		}
+
+		return true;
+	}
 
 	static bool matchPseudoClassSelector(const PseudoClassSelector& selector, const SVGElement* element)
 	{
 		if(selector.type == PseudoClassSelector::Type::Empty) return element->children().empty();
 		if(selector.type == PseudoClassSelector::Type::Root) return element->isRootElement();
+
 		if(selector.type == PseudoClassSelector::Type::Is)
 		{
 			for(const auto& subSelector : selector.subSelectors)
 			{
-				for(const auto& simpleSelector : subSelector)
-				{
-					if(!matchSimpleSelector(simpleSelector, element))
-					{
-						return false;
-					}
-				}
+				if(matchSelector(subSelector, element)) return true;
 			}
 
-			return true;
+			return false;
 		}
 
 		if(selector.type == PseudoClassSelector::Type::Not)
 		{
 			for(const auto& subSelector : selector.subSelectors)
 			{
-				for(const auto& simpleSelector : subSelector)
-				{
-					if(matchSimpleSelector(simpleSelector, element))
-					{
-						return false;
-					}
-				}
+				if(matchSelector(subSelector, element)) return false;
 			}
 
 			return true;
@@ -227,29 +237,9 @@ namespace yurba::svg
 		if(selector.type == PseudoClassSelector::Type::LastChild) return !element->nextElement();
 		if(selector.type == PseudoClassSelector::Type::OnlyChild) return !(element->previousElement() || element->nextElement());
 
-		if(selector.type == PseudoClassSelector::Type::FirstOfType)
-		{
-			auto sibling = element->previousElement();
-			while(sibling)
-			{
-				if(sibling->id() == element->id()) return false;
-				sibling = sibling->previousElement();
-			}
-
-			return true;
-		}
-
-		if(selector.type == PseudoClassSelector::Type::LastOfType)
-		{
-			auto sibling = element->nextElement();
-			while(sibling)
-			{
-				if(sibling->id() == element->id()) return false;
-				sibling = sibling->nextElement();
-			}
-
-			return true;
-		}
+		if(selector.type == PseudoClassSelector::Type::FirstOfType) return isFirstOfType(element);
+		if(selector.type == PseudoClassSelector::Type::LastOfType) return isLastOfType(element);
+		if(selector.type == PseudoClassSelector::Type::OnlyOfType) return isFirstOfType(element) && isLastOfType(element);
 
 		return false;
 	}
@@ -277,52 +267,60 @@ namespace yurba::svg
 		return true;
 	}
 
+	// how far a failed match reaches: the search for an earlier part stops where another candidate can't help either
+	enum class Match
+	{
+		Yes,
+		No,
+		NoSibling, // no earlier sibling can match
+		NoAncestor // nor any ancestor
+	};
+
+	static Match matchUpTo(Selector::const_reverse_iterator it, Selector::const_reverse_iterator end, const SVGElement* element)
+	{
+		if(!matchSimpleSelector(*it, element)) return Match::No;
+
+		const auto combinator = it->combinator;
+		if(++it == end) return Match::Yes;
+
+		switch(combinator)
+		{
+		case SimpleSelector::Combinator::Child:
+			element = element->parentElement();
+			return element ? matchUpTo(it, end, element) : Match::NoAncestor;
+
+		case SimpleSelector::Combinator::Descendant:
+			while((element = element->parentElement()))
+			{
+				const Match match = matchUpTo(it, end, element);
+				if(match == Match::Yes || match == Match::NoAncestor) return match;
+			}
+
+			return Match::NoAncestor;
+
+		case SimpleSelector::Combinator::DirectAdjacent:
+			element = element->previousElement();
+			return element ? matchUpTo(it, end, element) : Match::NoSibling;
+
+		case SimpleSelector::Combinator::InDirectAdjacent:
+			while((element = element->previousElement()))
+			{
+				const Match match = matchUpTo(it, end, element);
+				if(match != Match::No) return match;
+			}
+
+			return Match::NoSibling;
+
+		case SimpleSelector::Combinator::None:
+			assert(false);
+		}
+
+		return Match::No;
+	}
+
 	static bool matchSelector(const Selector& selector, const SVGElement* element)
 	{
-		if(selector.empty()) return false;
-
-		auto it = selector.rbegin();
-		auto end = selector.rend();
-		if(!matchSimpleSelector(*it, element))
-		{
-			return false;
-		}
-
-		auto combinator = it->combinator;
-		++it;
-
-		while(it != end)
-		{
-			switch(combinator)
-			{
-			case SimpleSelector::Combinator::Child:
-			case SimpleSelector::Combinator::Descendant:
-				element = element->parentElement();
-				break;
-
-			case SimpleSelector::Combinator::DirectAdjacent:
-			case SimpleSelector::Combinator::InDirectAdjacent:
-				element = element->previousElement();
-				break;
-
-			case SimpleSelector::Combinator::None:
-				assert(false);
-			}
-
-			if(element == nullptr) return false;
-
-			if(matchSimpleSelector(*it, element))
-			{
-				combinator = it->combinator;
-				++it;
-			}
-			else if(combinator != SimpleSelector::Combinator::Descendant && combinator != SimpleSelector::Combinator::InDirectAdjacent)
-			{
-				return false;
-			}
-		}
-
-		return true;
+		return !selector.empty() && matchUpTo(selector.rbegin(), selector.rend(), element) == Match::Yes;
 	}
 
 	bool RuleData::match(const SVGElement* element) const
@@ -332,7 +330,8 @@ namespace yurba::svg
 
 	constexpr bool IS_CSS_STARTNAMECHAR(int c)
 	{
-		return IS_ALPHA(c) || c == '_' || c == '-';
+		// the bytes of a UTF-8 character too
+		return IS_ALPHA(c) || c == '_' || c == '-' || (c & 0x80) != 0;
 	}
 
 	constexpr bool IS_CSS_NAMECHAR(int c)
@@ -340,18 +339,86 @@ namespace yurba::svg
 		return IS_CSS_STARTNAMECHAR(c) || IS_NUM(c);
 	}
 
-	inline bool readCSSIdentifier(std::string_view& input, std::string& output)
+	static void appendUtf8(std::string& output, unsigned int cp)
 	{
-		if(input.empty() || !IS_CSS_STARTNAMECHAR(input.front())) return false;
+		char c[5] = {0, 0, 0, 0, 0};
+		if(cp < 0x80)
+		{
+			c[1] = 0;
+			c[0] = char(cp);
+		}
+		else if(cp < 0x800)
+		{
+			c[2] = 0;
+			c[1] = char((cp & 0x3F) | 0x80);
+			cp >>= 6;
+			c[0] = char(cp | 0xC0);
+		}
+		else if(cp < 0x10000)
+		{
+			c[3] = 0;
+			c[2] = char((cp & 0x3F) | 0x80);
+			cp >>= 6;
+			c[1] = char((cp & 0x3F) | 0x80);
+			cp >>= 6;
+			c[0] = char(cp | 0xE0);
+		}
+		else if(cp < 0x200000)
+		{
+			c[4] = 0;
+			c[3] = char((cp & 0x3F) | 0x80);
+			cp >>= 6;
+			c[2] = char((cp & 0x3F) | 0x80);
+			cp >>= 6;
+			c[1] = char((cp & 0x3F) | 0x80);
+			cp >>= 6;
+			c[0] = char(cp | 0xF0);
+		}
 
-		output.clear();
-		do
+		output.append(c);
+	}
+
+	// what follows a backslash: up to six hex digits and a space, or the character itself
+	static void readCSSEscape(std::string_view& input, std::string& output)
+	{
+		unsigned int cp = 0;
+		int digits = 0;
+		while(digits < 6 && !input.empty() && isIntegralDigit(input.front(), 16))
+		{
+			cp = cp * 16 + static_cast<unsigned int>(toIntegralDigit(input.front()));
+			input.remove_prefix(1);
+			++digits;
+		}
+
+		if(digits > 0)
+		{
+			appendUtf8(output, cp);
+			if(!input.empty() && IS_WS(input.front())) input.remove_prefix(1);
+		}
+		else if(!input.empty())
 		{
 			output.push_back(input.front());
 			input.remove_prefix(1);
-		} while(!input.empty() && IS_CSS_NAMECHAR(input.front()));
+		}
+	}
 
-		return true;
+	static bool readCSSIdentifier(std::string_view& input, std::string& output)
+	{
+		output.clear();
+		while(!input.empty())
+		{
+			const char c = input.front();
+			const bool escape = c == '\\' && input.size() > 1;
+			if(!escape && !(output.empty() ? IS_CSS_STARTNAMECHAR(c) : IS_CSS_NAMECHAR(c))) break;
+
+			input.remove_prefix(1);
+			if(escape)
+				readCSSEscape(input, output);
+			else
+				output.push_back(c);
+		}
+
+		return !output.empty();
 	}
 
 	static bool parseTagSelector(std::string_view& input, SimpleSelector& simpleSelector)
@@ -400,6 +467,7 @@ namespace yurba::svg
 		AttributeSelector a;
 		a.id = propertyid(name);
 		a.matchType = AttributeSelector::MatchType::None;
+
 		if(skipDelimiter(input, '='))
 			a.matchType = AttributeSelector::MatchType::Equals;
 		else if(skipString(input, "*="))
@@ -419,11 +487,13 @@ namespace yurba::svg
 			if(!readCSSIdentifier(input, a.value))
 			{
 				if(input.empty() || !(input.front() == '\"' || input.front() == '\'')) return false;
+
 				auto quote = input.front();
 				input.remove_prefix(1);
 
 				auto n = input.find(quote);
 				if(n == std::string_view::npos) return false;
+
 				a.value.assign(input.substr(0, n));
 				input.remove_prefix(n + 1);
 			}
@@ -436,18 +506,27 @@ namespace yurba::svg
 		return true;
 	}
 
-	static bool parseSelectors(std::string_view& input, SelectorList& selectors);
+	// of :not() and :is() in each other
+	constexpr int kMaxSelectorDepth = 32;
 
-	static bool parsePseudoClassSelector(std::string_view& input, SimpleSelector& simpleSelector)
+	static bool parseSelectors(std::string_view& input, SelectorList& selectors, int depth);
+
+	static bool parsePseudoClassSelector(std::string_view& input, SimpleSelector& simpleSelector, int depth)
 	{
+		const bool isPseudoElement = skipDelimiter(input, ':');
 		std::string name;
 		if(!readCSSIdentifier(input, name)) return false;
 
+		// no element matches ::before and the like
 		PseudoClassSelector selector;
-		if(name.compare("empty") == 0)
+		if(isPseudoElement)
+			selector.type = PseudoClassSelector::Type::Unknown;
+		else if(name.compare("empty") == 0)
 			selector.type = PseudoClassSelector::Type::Empty;
 		else if(name.compare("root") == 0)
 			selector.type = PseudoClassSelector::Type::Root;
+		else if(name.compare("is") == 0)
+			selector.type = PseudoClassSelector::Type::Is;
 		else if(name.compare("not") == 0)
 			selector.type = PseudoClassSelector::Type::Not;
 		else if(name.compare("first-child") == 0)
@@ -467,8 +546,10 @@ namespace yurba::svg
 		{
 			skipOptionalSpaces(input);
 			if(!skipDelimiter(input, '(')) return false;
+
 			skipOptionalSpaces(input);
-			if(!parseSelectors(input, selector.subSelectors)) return false;
+			if(depth >= kMaxSelectorDepth || !parseSelectors(input, selector.subSelectors, depth + 1)) return false;
+
 			skipOptionalSpaces(input);
 			if(!skipDelimiter(input, ')'))
 			{
@@ -480,7 +561,7 @@ namespace yurba::svg
 		return true;
 	}
 
-	static bool parseSimpleSelector(std::string_view& input, SimpleSelector& simpleSelector, bool& failed)
+	static bool parseSimpleSelector(std::string_view& input, SimpleSelector& simpleSelector, bool& failed, int depth)
 	{
 		auto consumed = parseTagSelector(input, simpleSelector);
 
@@ -493,7 +574,7 @@ namespace yurba::svg
 			else if(skipDelimiter(input, '['))
 				failed = !parseAttributeSelector(input, simpleSelector);
 			else if(skipDelimiter(input, ':'))
-				failed = !parsePseudoClassSelector(input, simpleSelector);
+				failed = !parsePseudoClassSelector(input, simpleSelector, depth);
 			else
 				break;
 
@@ -522,14 +603,14 @@ namespace yurba::svg
 		return combinator != SimpleSelector::Combinator::None;
 	}
 
-	static bool parseSelector(std::string_view& input, Selector& selector)
+	static bool parseSelector(std::string_view& input, Selector& selector, int depth)
 	{
 		auto combinator = SimpleSelector::Combinator::None;
 		do
 		{
 			bool failed = false;
 			SimpleSelector simpleSelector(combinator);
-			if(!parseSimpleSelector(input, simpleSelector, failed))
+			if(!parseSimpleSelector(input, simpleSelector, failed, depth))
 				return !failed && (combinator == SimpleSelector::Combinator::Descendant);
 
 			selector.push_back(std::move(simpleSelector));
@@ -538,107 +619,169 @@ namespace yurba::svg
 		return true;
 	}
 
-	static bool parseSelectors(std::string_view& input, SelectorList& selectors)
+	static bool parseSelectors(std::string_view& input, SelectorList& selectors, int depth)
 	{
 		do
 		{
 			Selector selector;
-			if(!parseSelector(input, selector)) return false;
+			if(!parseSelector(input, selector, depth)) return false;
 			selectors.push_back(std::move(selector));
 		} while(skipDelimiterAndOptionalSpaces(input, ','));
 
 		return true;
 	}
 
-	static bool parseDeclarations(std::string_view& input, DeclarationList& declarations)
+	// one with nothing wrong in it, up to its end
+	static bool parseDeclaration(std::string_view& input, Declaration& declaration)
 	{
-		if(!skipDelimiter(input, '{')) return false;
+		std::string name;
+		if(!readCSSIdentifier(input, name)) return false;
+
+		skipOptionalSpaces(input);
+		if(!skipDelimiter(input, ':')) return false;
+
 		skipOptionalSpaces(input);
 
-		do
+		std::string_view value(input);
+		while(!input.empty() && !(input.front() == '!' || input.front() == ';' || input.front() == '}'))
+			input.remove_prefix(1);
+
+		value.remove_suffix(input.length());
+		stripTrailingSpaces(value);
+		if(value.empty()) return false;
+
+		declaration.id = csspropertyid(name);
+		declaration.value.assign(value);
+
+		if(skipDelimiter(input, '!'))
 		{
-			std::string name;
-			if(!readCSSIdentifier(input, name)) return false;
-
 			skipOptionalSpaces(input);
-			if(!skipDelimiter(input, ':')) return false;
+			if(!skipString(input, "important")) return false;
+
+			declaration.important = true;
 			skipOptionalSpaces(input);
+		}
 
-			std::string_view value(input);
-			while(!input.empty() && !(input.front() == '!' || input.front() == ';' || input.front() == '}'))
-				input.remove_prefix(1);
-			value.remove_suffix(input.length());
-			stripTrailingSpaces(value);
-
-			Declaration declaration;
-			declaration.specificity = 0x10;
-			declaration.id = csspropertyid(name);
-			declaration.value.assign(value);
-
-			if(skipDelimiter(input, '!'))
-			{
-				skipOptionalSpaces(input);
-				if(!skipString(input, "important")) return false;
-				declaration.specificity = 0x1000;
-			}
-
-			if(declaration.id != PropertyID::Unknown) declarations.push_back(std::move(declaration));
-			skipOptionalSpacesOrDelimiter(input, ';');
-		} while(!input.empty() && input.front() != '}');
-
-		return skipDelimiter(input, '}');
+		return input.empty() || input.front() == ';' || input.front() == '}';
 	}
 
-	static bool parseRule(std::string_view& input, Rule& rule)
+	// up to a closing bracket or the end; wrong ones are left out
+	static DeclarationList parseDeclarations(std::string_view& input)
 	{
-		if(!parseSelectors(input, rule.selectors)) return false;
-		return parseDeclarations(input, rule.declarations);
+		DeclarationList declarations;
+		while(true)
+		{
+			while(!input.empty() && (input.front() == ';' || IS_WS(input.front())))
+				input.remove_prefix(1);
+
+			if(input.empty() || input.front() == '}') return declarations;
+
+			Declaration declaration;
+			const bool right = parseDeclaration(input, declaration);
+			if(right && declaration.id != PropertyID::Unknown) declarations.push_back(std::move(declaration));
+
+			while(!input.empty() && input.front() != ';' && input.front() != '}')
+				input.remove_prefix(1);
+		}
+	}
+
+	static bool parseRule(std::string_view input, Rule& rule)
+	{
+		if(!parseSelectors(input, rule.selectors, 0) || !skipDelimiter(input, '{')) return false;
+
+		rule.declarations = parseDeclarations(input);
+		return true;
+	}
+
+	// The next rule of a sheet, whatever is in it: up to the end of its block, an at-rule also up to a ';'.
+	static std::string_view takeRule(std::string_view& input)
+	{
+		const bool isAtRule = input.starts_with('@');
+		int braces = 0;
+		int parentheses = 0;
+		char quote = 0;
+		size_t end = 0;
+
+		while(end < input.size())
+		{
+			const char c = input[end++];
+			if(c == '\\')
+			{
+				++end;
+			}
+			else if(quote)
+			{
+				// a string can't have a line break
+				if(c == quote || c == '\n') quote = 0;
+			}
+			else if(c == '"' || c == '\'')
+			{
+				quote = c;
+			}
+			else if(c == '(')
+			{
+				++parentheses;
+			}
+			else if(c == ')')
+			{
+				if(parentheses > 0) --parentheses;
+			}
+			else if(c == '{')
+			{
+				++braces;
+			}
+			else if(c == '}')
+			{
+				if(braces > 0 && --braces == 0) break;
+			}
+			else if(c == ';' && isAtRule && braces == 0 && parentheses == 0)
+			{
+				break;
+			}
+		}
+
+		const std::string_view rule = input.substr(0, end);
+		input.remove_prefix(rule.size());
+		return rule;
+	}
+
+	static size_t specificityOf(const Selector& selector)
+	{
+		size_t specificity = 0;
+		for(const auto& simpleSelector : selector)
+		{
+			specificity += (simpleSelector.id == ElementID::Star) ? 0x0 : 0x1;
+			for(const auto& attributeSelector : simpleSelector.attributeSelectors)
+				specificity += (attributeSelector.id == PropertyID::Id) ? 0x10000 : 0x100;
+
+			for(const auto& pseudoClass : simpleSelector.pseudoClassSelectors)
+			{
+				// :is() and :not() count as the largest of their selectors
+				size_t largest = pseudoClass.subSelectors.empty() ? 0x100 : 0;
+				for(const auto& subSelector : pseudoClass.subSelectors)
+					largest = std::max(largest, specificityOf(subSelector));
+
+				specificity += largest;
+			}
+		}
+
+		return specificity;
 	}
 
 	static RuleDataList parseStyleSheet(std::string_view input)
 	{
 		RuleDataList rules;
-		while(!input.empty())
+		while(skipOptionalSpaces(input))
 		{
-			skipOptionalSpaces(input);
+			const std::string_view text = takeRule(input);
+			if(text.starts_with('@')) continue;
 
-			if(skipDelimiter(input, '@'))
-			{
-				int depth = 0;
-				while(!input.empty())
-				{
-					auto ch = input.front();
-					input.remove_prefix(1);
-					if(ch == ';' && depth == 0) break;
-
-					if(ch == '{')
-						++depth;
-					else if(ch == '}' && depth > 0)
-					{
-						if(depth == 1) break;
-						--depth;
-					}
-				}
-
-				continue;
-			}
-
+			// a wrong rule is left out, the ones after it count
 			Rule rule;
-			if(!parseRule(input, rule)) break;
+			if(!parseRule(text, rule)) continue;
 
 			for(const auto& selector : rule.selectors)
-			{
-				size_t specificity = 0;
-				for(const auto& simpleSelector : selector)
-				{
-					specificity += (simpleSelector.id == ElementID::Star) ? 0x0 : 0x1;
-					for(const auto& attributeSelector : simpleSelector.attributeSelectors)
-						specificity += (attributeSelector.id == PropertyID::Id) ? 0x10000 : 0x100;
-					specificity += simpleSelector.pseudoClassSelectors.size() * 0x100;
-				}
-
-				rules.emplace_back(selector, rule.declarations, specificity, rules.size());
-			}
+				rules.emplace_back(selector, rule.declarations, specificityOf(selector), rules.size());
 		}
 
 		return rules;
@@ -648,7 +791,8 @@ namespace yurba::svg
 	{
 		SelectorList selectors;
 		stripLeadingAndTrailingSpaces(input);
-		if(!parseSelectors(input, selectors) || !input.empty())
+
+		if(!parseSelectors(input, selectors, 0) || !input.empty())
 		{
 			return SelectorList();
 		}
@@ -658,25 +802,8 @@ namespace yurba::svg
 
 	inline void parseInlineStyle(std::string_view input, SVGElement* element)
 	{
-		std::string name;
-		skipOptionalSpaces(input);
-		while(readCSSIdentifier(input, name))
-		{
-			skipOptionalSpaces(input);
-			if(!skipDelimiter(input, ':')) return;
-
-			std::string value;
-			while(!input.empty() && input.front() != ';')
-			{
-				value.push_back(input.front());
-				input.remove_prefix(1);
-			}
-
-			auto id = csspropertyid(name);
-			if(id != PropertyID::Unknown) element->setAttribute(0x100, id, value);
-
-			skipOptionalSpacesOrDelimiter(input, ';');
-		}
+		for(const auto& declaration : parseDeclarations(input))
+			element->setAttribute(declaration.important ? 0x10000 : 0x100, declaration.id, declaration.value);
 	}
 
 	inline void removeStyleComments(std::string& value)
@@ -684,9 +811,15 @@ namespace yurba::svg
 		auto start = value.find("/*");
 		while(start != std::string::npos)
 		{
-			auto end = value.find("*/", start + 2);
-			value.erase(start, end - start + 2);
-			start = value.find("/*");
+			const auto end = value.find("*/", start + 2);
+			if(end == std::string::npos)
+			{
+				value.erase(start);
+				return;
+			}
+
+			value.erase(start, end + 2 - start);
+			start = value.find("/*", start);
 		}
 	}
 
@@ -712,41 +845,7 @@ namespace yurba::svg
 				unsigned int cp;
 				if(!parseInteger(input, cp, base)) return false;
 
-				char c[5] = {0, 0, 0, 0, 0};
-				if(cp < 0x80)
-				{
-					c[1] = 0;
-					c[0] = char(cp);
-				}
-				else if(cp < 0x800)
-				{
-					c[2] = 0;
-					c[1] = char((cp & 0x3F) | 0x80);
-					cp >>= 6;
-					c[0] = char(cp | 0xC0);
-				}
-				else if(cp < 0x10000)
-				{
-					c[3] = 0;
-					c[2] = char((cp & 0x3F) | 0x80);
-					cp >>= 6;
-					c[1] = char((cp & 0x3F) | 0x80);
-					cp >>= 6;
-					c[0] = char(cp | 0xE0);
-				}
-				else if(cp < 0x200000)
-				{
-					c[4] = 0;
-					c[3] = char((cp & 0x3F) | 0x80);
-					cp >>= 6;
-					c[2] = char((cp & 0x3F) | 0x80);
-					cp >>= 6;
-					c[1] = char((cp & 0x3F) | 0x80);
-					cp >>= 6;
-					c[0] = char(cp | 0xF0);
-				}
-
-				output.append(c);
+				appendUtf8(output, cp);
 			}
 			else
 			{
@@ -813,7 +912,9 @@ namespace yurba::svg
 	{
 		std::string buffer;
 		std::string styleSheet;
+		std::string styleText;
 		SVGElement* currentElement = nullptr;
+		int depth = 0;
 		int ignoring = 0;
 
 		auto handleText = [&](std::string_view text, bool in_cdata)
@@ -837,8 +938,7 @@ namespace yurba::svg
 
 			if(currentElement->id() == ElementID::Style)
 			{
-				removeStyleComments(buffer);
-				styleSheet.append(buffer);
+				styleText.append(buffer);
 			}
 			else
 			{
@@ -846,6 +946,14 @@ namespace yurba::svg
 				node->setData(buffer);
 				currentElement->addChild(std::move(node));
 			}
+		};
+
+		// a comment may start before a CDATA section and end in it
+		auto finishStyle = [&]
+		{
+			removeStyleComments(styleText);
+			styleSheet.append(styleText);
+			styleText.clear();
 		};
 
 		std::string_view input(data, length);
@@ -884,8 +992,10 @@ namespace yurba::svg
 			if(skipDelimiter(input, '?'))
 			{
 				if(!readIdentifier(input, buffer)) return false;
+
 				auto n = input.find("?>");
 				if(n == std::string_view::npos) return false;
+
 				input.remove_prefix(n + 2);
 				continue;
 			}
@@ -896,7 +1006,7 @@ namespace yurba::svg
 				{
 					auto n = input.find("-->");
 					if(n == std::string_view::npos) return false;
-					handleText(input.substr(0, n), false);
+
 					input.remove_prefix(n + 3);
 					continue;
 				}
@@ -905,6 +1015,7 @@ namespace yurba::svg
 				{
 					auto n = input.find("]]>");
 					if(n == std::string_view::npos) return false;
+
 					handleText(input.substr(0, n), true);
 					input.remove_prefix(n + 3);
 					continue;
@@ -918,12 +1029,14 @@ namespace yurba::svg
 						{
 							int depth = 1;
 							input.remove_prefix(1);
+
 							while(!input.empty() && depth > 0)
 							{
 								if(input.front() == '[')
 									++depth;
 								else if(input.front() == ']')
 									--depth;
+
 								input.remove_prefix(1);
 							}
 						}
@@ -934,6 +1047,7 @@ namespace yurba::svg
 					}
 
 					if(!skipDelimiter(input, '>')) return false;
+
 					continue;
 				}
 
@@ -949,7 +1063,11 @@ namespace yurba::svg
 				{
 					auto id = elementid(buffer);
 					if(id != currentElement->id()) return false;
+
+					if(id == ElementID::Style) finishStyle();
+
 					currentElement = currentElement->parentElement();
+					--depth;
 				}
 				else
 				{
@@ -958,6 +1076,7 @@ namespace yurba::svg
 
 				skipOptionalSpaces(input);
 				if(!skipDelimiter(input, '>')) return false;
+
 				continue;
 			}
 
@@ -971,7 +1090,7 @@ namespace yurba::svg
 			else
 			{
 				auto id = elementid(buffer);
-				if(id == ElementID::Unknown)
+				if(id == ElementID::Unknown || depth >= kMaxDepth)
 				{
 					ignoring = 1;
 				}
@@ -982,6 +1101,7 @@ namespace yurba::svg
 					if(m_rootElement == nullptr)
 					{
 						if(id != ElementID::Svg) return false;
+
 						m_rootElement = std::make_unique<SVGRootElement>(this);
 						element = m_rootElement.get();
 					}
@@ -1004,8 +1124,10 @@ namespace yurba::svg
 				skipOptionalSpaces(input);
 
 				if(input.empty() || !(input.front() == '\"' || input.front() == '\'')) return false;
+
 				auto quote = input.front();
 				input.remove_prefix(1);
+
 				auto n = input.find(quote);
 				if(n == std::string_view::npos) return false;
 
@@ -1032,13 +1154,19 @@ namespace yurba::svg
 
 			if(skipDelimiter(input, '>'))
 			{
-				if(element != nullptr) currentElement = element;
+				if(element != nullptr)
+				{
+					currentElement = element;
+					++depth;
+				}
+
 				continue;
 			}
 
 			if(skipDelimiter(input, '/'))
 			{
 				if(!skipDelimiter(input, '>')) return false;
+
 				if(ignoring > 0) --ignoring;
 				continue;
 			}
@@ -1048,6 +1176,8 @@ namespace yurba::svg
 
 		if(m_rootElement == nullptr || ignoring > 0 || !input.empty()) return false;
 
+		// a document cut off in its <style> is drawn too
+		finishStyle();
 		applyStyleSheet(styleSheet);
 		m_rootElement->build();
 		return true;
@@ -1093,6 +1223,7 @@ namespace yurba::svg
 			parent->document()->m_builtStyleSheet.append(buffer);
 			break;
 		}
+
 		case ElementID::Text:
 		case ElementID::Tspan:
 		case ElementID::TextPath:
@@ -1102,6 +1233,7 @@ namespace yurba::svg
 			parent->addChild(std::move(node));
 			break;
 		}
+
 		default:
 			break;
 		}
@@ -1143,7 +1275,7 @@ namespace yurba::svg
 						{
 							for(const auto& declaration : rule.declarations())
 							{
-								element->setAttribute(declaration.specificity, declaration.id, declaration.value);
+								element->setAttribute(declaration.important ? 0x1000 : 0x10, declaration.id, declaration.value);
 							}
 						}
 					}

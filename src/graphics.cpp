@@ -129,8 +129,10 @@ namespace yurba::svg
 
 		const Point p[] = {mapPoint(rect.x, rect.y), mapPoint(rect.right(), rect.y), mapPoint(rect.right(), rect.bottom()),
 		                   mapPoint(rect.x, rect.bottom())};
+
 		const auto [left, right] = std::minmax({p[0].x, p[1].x, p[2].x, p[3].x});
 		const auto [top, bottom] = std::minmax({p[0].y, p[1].y, p[2].y, p[3].y});
+
 		return Rect(left, top, right - left, bottom - top);
 	}
 
@@ -169,6 +171,7 @@ namespace yurba::svg
 		reset();
 
 		bool comma = false;
+
 		skipOptionalSpaces(input);
 		while(!input.empty())
 		{
@@ -176,32 +179,38 @@ namespace yurba::svg
 			if(skipString(input, "matrix"))
 			{
 				if(!parseParameters(input, v, 6, 6)) return false;
+
 				multiply({v[0], v[1], v[2], v[3], v[4], v[5]});
 			}
 			else if(skipString(input, "translate"))
 			{
 				if(!parseParameters(input, v, 1, 2)) return false;
+
 				translate(v[0], v[1]);
 			}
 			else if(skipString(input, "scale"))
 			{
 				const int count = parseParameters(input, v, 1, 2);
 				if(!count) return false;
+
 				scale(v[0], count == 1 ? v[0] : v[1]);
 			}
 			else if(skipString(input, "rotate"))
 			{
 				if(!parseParameters(input, v, 1, 3)) return false;
+
 				rotate(v[0], v[1], v[2]);
 			}
 			else if(skipString(input, "skewX"))
 			{
 				if(!parseParameters(input, v, 1, 1)) return false;
+
 				shear(v[0], 0);
 			}
 			else if(skipString(input, "skewY"))
 			{
 				if(!parseParameters(input, v, 1, 1)) return false;
+
 				shear(0, v[0]);
 			}
 			else
@@ -226,6 +235,7 @@ namespace yurba::svg
 		const float cosine = std::cos(radians(angle));
 		const float sine = std::sin(radians(angle));
 		const Transform turn(cosine, sine, -sine, cosine, 0, 0);
+
 		return cx == 0.f && cy == 0.f ? turn : translated(cx, cy) * turn * translated(-cx, -cy);
 	}
 
@@ -346,6 +356,7 @@ namespace yurba::svg
 		m_paint->values[1] = tile.h;
 		m_paint->opacity = opacity;
 		m_paint->tile = content.takeRecord();
+
 		setMatrix(m_paint->matrix, transform);
 
 		addCounts(*m_paint->tile);

@@ -47,6 +47,7 @@ namespace yurba::svg
 	{
 		std::vector<float> numbers;
 		const char* at = text.c_str();
+
 		for(;;)
 		{
 			while(*at == ' ' || *at == ',' || *at == '\t' || *at == '\n' || *at == '\r')
@@ -54,9 +55,10 @@ namespace yurba::svg
 
 			char* end = nullptr;
 			float value = std::strtof(at, &end);
-			if(end == at) break;
+			if(end == at || std::isnan(value)) break;
 
-			numbers.push_back(value);
+			// a recording has no infinite numbers, also not after scaling
+			numbers.push_back(std::clamp(value, -1e9f, 1e9f));
 			at = end;
 		}
 
@@ -244,6 +246,7 @@ namespace yurba::svg
 			auto numbers = [&](PropertyID id)
 			{
 				auto values = parseNumbers(step->getAttribute(id));
+
 				float x = values.empty() ? 0.f : std::abs(values[0]);
 				return Point(x, values.size() > 1 ? std::abs(values[1]) : x);
 			};
@@ -278,6 +281,7 @@ namespace yurba::svg
 				reach.y += radius.y;
 				break;
 			}
+
 			default:
 				break;
 			}
@@ -448,6 +452,7 @@ namespace yurba::svg
 				auto values = matrixValues(primitive);
 				return values.empty() ? in : add(Step::Matrix, {in}, std::move(values));
 			}
+
 			case ElementID::FeGaussianBlur:
 				return pairOf(primitive, PropertyID::StdDeviation, x, y) ? add(Step::Blur, {in}, {x, y}) : transparent();
 
@@ -485,6 +490,7 @@ namespace yurba::svg
 
 				return add(Step::Merge, std::move(inputs), {});
 			}
+
 			case ElementID::FeDropShadow:
 				return addDropShadow(primitive);
 

@@ -140,6 +140,7 @@ namespace yurba::svg
 		private:
 			SVGProperty(const SVGProperty&) = delete;
 			SVGProperty& operator=(const SVGProperty&) = delete;
+
 			PropertyID m_id;
 	};
 
@@ -331,6 +332,7 @@ namespace yurba::svg
 		private:
 			template<unsigned int N>
 			bool parseEnum(std::string_view input, const SVGEnumerationEntry<Enum> (&entries)[N]);
+
 			Enum m_value;
 	};
 
@@ -433,6 +435,7 @@ namespace yurba::svg
 
 		private:
 			float viewportDimension(LengthDirection direction) const;
+
 			const SVGElement* m_element;
 			const Units m_units;
 	};

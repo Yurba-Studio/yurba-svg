@@ -80,6 +80,7 @@ namespace yurba::svg
 		SVGLinearGradientAttributes attributes;
 		std::set<const SVGGradientElement*> processedGradients;
 		const SVGGradientElement* current = this;
+
 		while(true)
 		{
 			current->collectGradientAttributes(attributes);
@@ -219,6 +220,7 @@ namespace yurba::svg
 		SVGRadialGradientAttributes attributes;
 		std::set<const SVGGradientElement*> processedGradients;
 		const SVGGradientElement* current = this;
+
 		while(true)
 		{
 			current->collectGradientAttributes(attributes);
@@ -294,11 +296,13 @@ namespace yurba::svg
 			patternRect.h = patternRect.h * bbox.h;
 		}
 
+		const auto& viewBoxRect = attributes.viewBox();
+		if(patternRect.isEmpty() || (viewBoxRect.isValid() && viewBoxRect.isEmpty())) return false;
+
 		// the tile is in the pattern's units: what draws it knows the scale
 		const auto patternImage = std::make_shared<Canvas>(Rect(0, 0, patternRect.w, patternRect.h));
 		Transform patternImageTransform;
 
-		const auto& viewBoxRect = attributes.viewBox();
 		if(viewBoxRect.isValid())
 		{
 			const auto& preserveAspectRatio = attributes.preserveAspectRatio();
@@ -325,6 +329,7 @@ namespace yurba::svg
 		SVGPatternAttributes attributes;
 		std::set<const SVGPatternElement*> processedPatterns;
 		const SVGPatternElement* current = this;
+
 		while(true)
 		{
 			if(!attributes.hasX() && current->hasAttribute(PropertyID::X)) attributes.setX(current);

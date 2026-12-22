@@ -69,6 +69,7 @@ namespace yurba::svg
 			void handleText(const SVGTextNode* node);
 			void handleElement(const SVGTextPositioningElement* element);
 			void fillCharacterPositions(const SVGTextPosition& position);
+
 			std::u32string& m_text;
 			SVGTextFragmentList& m_fragments;
 			SVGCharacterPositions m_characterPositions;
@@ -121,6 +122,7 @@ namespace yurba::svg
 
 		private:
 			float convertBaselineOffset(const BaselineShift& baselineShift) const;
+
 			SVGLength m_textLength;
 			SVGEnumeration<LengthAdjust> m_lengthAdjust;
 
@@ -188,15 +190,15 @@ namespace yurba::svg
 		public:
 			SVGTextElement(Document* document);
 
-			Rect fillBoundingBox() const final { return boundingBox(false); }
+			Rect contentBox(bool stroke) const final;
 
-			Rect strokeBoundingBox() const final { return boundingBox(true); }
+			// an outline has some tens of points
+			size_t recordedPoints() const final { return m_text.size() * 32; }
 
 			void layout(SVGLayoutState& state) final;
 			void render(SVGRenderState& state) const final;
 
 		private:
-			Rect boundingBox(bool includeStroke) const;
 			SVGTextFragmentList m_fragments;
 			std::u32string m_text;
 	};

@@ -224,8 +224,6 @@ namespace yurba::svg
 			Element elementFromPoint(float x, float y) const;
 			Element getElementById(const std::string& id) const;
 			Element documentElement() const;
-			Document(Document&&);
-			Document& operator=(Document&&);
 			~Document();
 
 		private:

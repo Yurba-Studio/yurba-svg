@@ -381,11 +381,13 @@ namespace yurba::svg
 	bool SVGLengthList::parse(std::string_view input)
 	{
 		m_values.clear();
+		stripLeadingSpaces(input);
 		while(!input.empty())
 		{
 			size_t count = 0;
 			while(count < input.length() && input[count] != ',' && !IS_WS(input[count]))
 				++count;
+
 			if(count == 0) break;
 
 			Length value(0, LengthUnits::None);
@@ -506,6 +508,7 @@ namespace yurba::svg
 	bool SVGPreserveAspectRatio::parse(std::string_view input)
 	{
 		auto alignType = AlignType::xMidYMid;
+
 		stripLeadingSpaces(input);
 		if(skipString(input, "none"))
 			alignType = AlignType::None;

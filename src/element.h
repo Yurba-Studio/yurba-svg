@@ -16,6 +16,9 @@ namespace yurba::svg
 	class SVGElement;
 	class SVGRootElement;
 
+	// Deeper elements aren't built: the stack of a thread has to do for walking the tree.
+	constexpr int kMaxDepth = 512;
+
 	class SVGNode
 	{
 		public:
@@ -47,11 +50,13 @@ namespace yurba::svg
 
 			bool isRootElement() const { return m_parentElement == nullptr; }
 
-			virtual std::unique_ptr<SVGNode> clone(bool deep) const = 0;
+			// with its children, to be at this depth; null past the document's limits
+			virtual std::unique_ptr<SVGNode> clone(int depth) const = 0;
 
 		private:
 			SVGNode(const SVGNode&) = delete;
 			SVGNode& operator=(const SVGNode&) = delete;
+
 			Document* m_document;
 			SVGElement* m_parentElement = nullptr;
 	};
@@ -67,7 +72,7 @@ namespace yurba::svg
 
 			void setData(const std::string& data);
 
-			std::unique_ptr<SVGNode> clone(bool deep) const final;
+			std::unique_ptr<SVGNode> clone(int depth) const final;
 
 		private:
 			std::string m_data;
@@ -196,6 +201,8 @@ namespace yurba::svg
 
 			virtual Transform localTransform() const { return Transform::Identity; }
 
+			// Rect::Invalid if it has no geometry
+			virtual Rect contentBox(bool stroke) const;
 			virtual Rect fillBoundingBox() const;
 			virtual Rect strokeBoundingBox() const;
 			virtual Rect paintBoundingBox() const;
@@ -217,8 +224,9 @@ namespace yurba::svg
 
 			float font_size() const { return m_font_size; }
 
-			void cloneChildren(SVGElement* parentElement) const;
-			std::unique_ptr<SVGNode> clone(bool deep) const final;
+			// into a parent at this depth
+			void cloneChildren(SVGElement* parentElement, int depth) const;
+			std::unique_ptr<SVGNode> clone(int depth) const final;
 
 			virtual void build();
 
@@ -228,6 +236,9 @@ namespace yurba::svg
 
 			void renderChildren(SVGRenderState& state) const;
 			virtual void render(SVGRenderState& state) const;
+
+			// about how many points render() records, without its children
+			virtual size_t recordedPoints() const { return 0; }
 
 			bool isDisplayNone() const { return m_display == Display::None; }
 
@@ -265,7 +276,7 @@ namespace yurba::svg
 			const SVGFilterElement* m_filter = nullptr;
 			float m_opacity = 1.f;
 
-			float m_font_size = 12.f;
+			float m_font_size = 16.f;
 			Display m_display = Display::Inline;
 			Overflow m_overflow = Overflow::Visible;
 			Visibility m_visibility = Visibility::Visible;
@@ -433,8 +444,21 @@ namespace yurba::svg
 
 			void forceLayout();
 
+			// What <use> copies and what patterns, masks, clips and markers draw may double at each level of nesting, so
+			// a document has only so much of both. False when it is used up.
+			bool takeCopy(size_t bytes);
+			bool takeReferenced(size_t points);
+
+			// a new recording
+			void resetReferenced() { m_referencedLeft = kMaxReferenced; }
+
 		private:
+			static constexpr size_t kMaxCopies = 100'000;
+			static constexpr size_t kMaxReferenced = 100'000;
+
 			std::map<std::string, SVGElement*, std::less<>> m_idCache;
+			size_t m_copiesLeft = kMaxCopies;
+			size_t m_referencedLeft = kMaxReferenced;
 			float m_intrinsicWidth{-1.f};
 			float m_intrinsicHeight{-1.f};
 	};
@@ -458,6 +482,7 @@ namespace yurba::svg
 
 		private:
 			std::unique_ptr<SVGElement> cloneTargetElement(SVGElement* targetElement);
+
 			SVGLength m_x;
 			SVGLength m_y;
 			SVGLength m_width;
@@ -479,8 +504,7 @@ namespace yurba::svg
 
 			const SVGPreserveAspectRatio& preserveAspectRatio() const { return m_preserveAspectRatio; }
 
-			Rect fillBoundingBox() const final;
-			Rect strokeBoundingBox() const final;
+			Rect contentBox(bool stroke) const final;
 			void render(SVGRenderState& state) const final;
 			void parseAttribute(PropertyID id, const std::string& value) final;
 
@@ -499,9 +523,7 @@ namespace yurba::svg
 		public:
 			SVGForeignObjectElement(Document* document);
 
-			Rect fillBoundingBox() const final;
-
-			Rect strokeBoundingBox() const final { return fillBoundingBox(); }
+			Rect contentBox(bool stroke) const final;
 
 			void render(SVGRenderState&) const final {}
 
@@ -589,6 +611,7 @@ namespace yurba::svg
 	{
 		public:
 			SVGFilterElement(Document* document);
+
 			void applyFilter(Canvas& canvas, const Transform& transform) const;
 
 			bool usesRegion() const;

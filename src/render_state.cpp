@@ -18,12 +18,16 @@ namespace yurba::svg
 
 	bool SVGRenderState::hasCycleReference(const SVGElement* element) const
 	{
+		int depth = 0;
 		auto current = this;
+
 		do
 		{
-			if(element == current->element()) return true;
+			if(element == current->element() || ++depth > kMaxDepth) return true;
+
 			current = current->parent();
 		} while(current);
+
 		return false;
 	}
 

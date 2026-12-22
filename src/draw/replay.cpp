@@ -150,8 +150,10 @@ namespace yurba::svg
 			}
 
 			const draw::path box = draw::path::from_rect(r);
+
 			draw::layer layer;
 			layer.mask = &box;
+
 			m_context.push_layer(layer);
 			m_pushed.push_back(true);
 		}
@@ -170,6 +172,7 @@ namespace yurba::svg
 
 			draw::layer layer;
 			layer.mask = &shape.path;
+
 			m_context.set_transform(m);
 			m_context.push_layer(layer);
 			m_pushed.push_back(true);
@@ -179,6 +182,7 @@ namespace yurba::svg
 		{
 			const size_t floor = m_pushed.size();
 			std::vector<size_t> saves;
+
 			for(const Command& command : list.commands)
 			{
 				switch(command.type)
@@ -210,6 +214,7 @@ namespace yurba::svg
 
 				case Command::Restore:
 					if(saves.empty()) break;
+
 					popTo(std::max(saves.back(), floor));
 					saves.pop_back();
 					break;
@@ -237,6 +242,7 @@ namespace yurba::svg
 			if(!painted) return;
 
 			const Shape& shape = shapeOf(command);
+
 			m_context.set_transform(m);
 			if(stroke)
 				m_context.stroke_path(shape.path, paint, command.width, &shape.stroke);
@@ -248,6 +254,7 @@ namespace yurba::svg
 		{
 			const draw::bitmap_ptr bitmap = command.image ? bitmapOf(m_context, *command.image) : nullptr;
 			const float* source = command.source;
+
 			if(!bitmap || !(source[2] > 0) || !(source[3] > 0)) return;
 
 			const draw::matrix m = matrixOf(command.matrix) * m_base;
@@ -315,6 +322,7 @@ namespace yurba::svg
 			std::vector<size_t> saves;
 			size_t end = 0;
 			const Command* filled = nullptr;
+
 			for(const Command& command : mask.group->commands)
 			{
 				switch(command.type)
@@ -345,6 +353,7 @@ namespace yurba::svg
 					end = clips.size();
 					break;
 				}
+
 				default:
 					return false;
 				}
@@ -368,6 +377,7 @@ namespace yurba::svg
 			{
 				draw::layer layer;
 				layer.opacity = command.opacity;
+
 				m_context.set_transform({});
 				m_context.push_layer(layer);
 				m_pushed.push_back(true);
@@ -404,6 +414,7 @@ namespace yurba::svg
 				auto made = std::make_shared<CachedGroup>();
 				made->generation = m_context.generation();
 				made->placement = placement;
+
 				if(known)
 				{
 					const draw::rect all = {0, 0, w, h};

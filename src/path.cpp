@@ -55,6 +55,11 @@ namespace yurba::svg
 		return !m_data || m_data->commands.empty();
 	}
 
+	size_t Path::size() const
+	{
+		return m_data ? m_data->points.size() : 0;
+	}
+
 	void Path::moveTo(float x, float y)
 	{
 		PathData& data = edit();
@@ -139,7 +144,7 @@ namespace yurba::svg
 
 	void Path::close()
 	{
-		if(isEmpty()) return;
+		if(isEmpty() || m_data->commands.back() == PathCommand::Close) return;
 
 		PathData& data = edit();
 		data.add(PathCommand::Close, {data.start});
@@ -224,23 +229,62 @@ namespace yurba::svg
 		const Path source = path;
 		PathData& data = edit();
 		data.commands.insert(data.commands.end(), source.m_data->commands.begin(), source.m_data->commands.end());
+
 		for(const Point& p : source.m_data->points)
 			data.points.push_back(transform.mapPoint(p));
 
 		data.start = transform.mapPoint(source.m_data->start);
 	}
 
-	// of the control points too
+	// Widens low and high by what a cubic curve reaches along one axis between its ends.
+	static void addCurve(float p0, float p1, float p2, float p3, float& low, float& high)
+	{
+		// the curve is within its control points
+		if(std::min(p1, p2) >= low && std::max(p1, p2) <= high) return;
+
+		// where the derivative a t^2 + b t + c is 0; without a real root the comparisons below are false
+		const float a = p3 - p0 + 3 * (p1 - p2);
+		const float b = 2 * (p0 - 2 * p1 + p2);
+		const float c = p1 - p0;
+		const float root = std::sqrt(b * b - 4 * a * c);
+		const float q = -0.5f * (b + (b < 0 ? -root : root));
+
+		for(const float t : {q / a, c / q})
+		{
+			if(!(t > 0 && t < 1)) continue;
+
+			const float s = 1 - t;
+			const float value = s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3;
+			low = std::min(low, value);
+			high = std::max(high, value);
+		}
+	}
+
+	// of what the path draws, not of the control points
 	Rect Path::boundingRect() const
 	{
 		if(isEmpty()) return Rect::Empty;
 
-		Point low = m_data->points[0];
-		Point high = low;
-		for(const Point& p : m_data->points)
+		const Point* p = m_data->points.data();
+		Point from = *p;
+		Point low = from;
+		Point high = from;
+
+		for(const PathCommand command : m_data->commands)
 		{
-			low = {std::min(low.x, p.x), std::min(low.y, p.y)};
-			high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+			const size_t count = pointCount(command);
+			const Point to = p[count - 1];
+			low = {std::min(low.x, to.x), std::min(low.y, to.y)};
+			high = {std::max(high.x, to.x), std::max(high.y, to.y)};
+
+			if(command == PathCommand::CubicTo)
+			{
+				addCurve(from.x, p[0].x, p[1].x, to.x, low.x, high.x);
+				addCurve(from.y, p[0].y, p[1].y, to.y, low.y, high.y);
+			}
+
+			from = to;
+			p += count;
 		}
 
 		return Rect(low.x, low.y, high.x - low.x, high.y - low.y);
@@ -281,6 +325,7 @@ namespace yurba::svg
 		constexpr float tolerance = 0.25f;
 		const Point chord = c[3] - c[0];
 		const float length = std::abs(chord.x) + std::abs(chord.y);
+
 		const auto away = [&](const Point& p)
 		{
 			const Point d = c[0] - p;
@@ -304,6 +349,7 @@ namespace yurba::svg
 		const Point a2 = middle(a1, center);
 		const Point b1 = middle(center, b2);
 		const Point split = middle(a2, b1);
+
 		flattenCubic({c[0], a1, a2, split}, depth - 1, visit);
 		flattenCubic({split, b1, b2, c[3]}, depth - 1, visit);
 	}
@@ -313,6 +359,7 @@ namespace yurba::svg
 		constexpr int maxDepth = 16;
 		std::array<Point, 3> points;
 		Point current;
+
 		for(PathIterator it(*this); !it.isDone(); it.next())
 		{
 			const PathCommand command = it.currentSegment(points);
@@ -333,6 +380,7 @@ namespace yurba::svg
 		for(int i = 0; i < count; ++i)
 		{
 			if(!parseNumber(input, values[i])) return false;
+
 			skipOptionalSpacesOrComma(input);
 		}
 
@@ -385,6 +433,11 @@ namespace yurba::svg
 				input.remove_prefix(1);
 				skipOptionalSpaces(input);
 			}
+			else if(command == 'Z' || command == 'z')
+			{
+				// a close takes no numbers
+				return false;
+			}
 
 			if(!m_last && command != 'M' && command != 'm') return false;
 			if(!segment(input, command)) return false;
@@ -409,7 +462,9 @@ namespace yurba::svg
 		case 'M':
 		case 'L':
 			if(!parseCoordinates(input, v, 2)) return false;
+
 			m_current = origin + Point(v[0], v[1]);
+
 			if(kind == 'L')
 			{
 				m_path.lineTo(m_current.x, m_current.y);
@@ -422,12 +477,14 @@ namespace yurba::svg
 
 		case 'H':
 			if(!parseCoordinates(input, v, 1)) return false;
+
 			m_current.x = origin.x + v[0];
 			m_path.lineTo(m_current.x, m_current.y);
 			break;
 
 		case 'V':
 			if(!parseCoordinates(input, v, 1)) return false;
+
 			m_current.y = origin.y + v[0];
 			m_path.lineTo(m_current.x, m_current.y);
 			break;
@@ -444,7 +501,6 @@ namespace yurba::svg
 			break;
 
 		case 'Z':
-			if(m_last == 'Z') return false;
 			m_path.close();
 			m_current = m_start;
 			break;
