@@ -11,7 +11,7 @@ Each check prints `ok` or `FAIL`; the exit code is the number of failures. `svg_
 
 - loading a document and its intrinsic size;
 - path data: each command, relative and implicit ones, arcs, and what stays before a mistake;
-- colours: hex, `rgb()`, `hsl()`, names, and wrong ones;
+- colours: hex, `rgb()`, `hsl()`, `light-dark()`, names, and wrong ones;
 - recording: one fill command with its colour; a mask, a pattern and a filter, also after `serialize` and `parse`;
 - `parse` with cut bytes, damaged bytes and a list over the limits;
 - hit testing: inside and outside a rectangle, and a circle's corner outside its outline;

@@ -92,7 +92,10 @@ namespace yurba::svg
 		{
 				std::string_view name;
 				PropertyID value;
-		} table[] = {{"alignment-baseline", PropertyID::Alignment_Baseline},
+		} table[] = {// from YurbaHTML, which works out CSS transforms; the values are written as in the transform attribute
+		             {"-yurba-transform", PropertyID::Transform},
+		             {"-yurba-transform-box", PropertyID::Transform_Box},
+		             {"alignment-baseline", PropertyID::Alignment_Baseline},
 		             {"baseline-shift", PropertyID::Baseline_Shift},
 		             {"clip-path", PropertyID::Clip_Path},
 		             {"clip-rule", PropertyID::Clip_Rule},
@@ -502,6 +505,13 @@ namespace yurba::svg
 
 	bool SVGTransform::parse(std::string_view input)
 	{
+		m_relative = input.contains('%');
+		if(m_relative)
+		{
+			m_value.reset();
+			return true;
+		}
+
 		return m_value.parse(input.data(), input.length());
 	}
 

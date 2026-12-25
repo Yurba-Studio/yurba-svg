@@ -699,6 +699,35 @@ namespace yurba::svg
 		addProperty(m_transform);
 	}
 
+	void SVGGraphicsElement::layoutElement(const SVGLayoutState& state)
+	{
+		m_relativeTransform.reset();
+		SVGElement::layoutElement(state);
+	}
+
+	const Transform& SVGGraphicsElement::relativeTransform() const
+	{
+		if(m_relativeTransform) return *m_relativeTransform;
+
+		m_relativeTransform = Transform::Identity;
+
+		const auto transform = findAttribute(PropertyID::Transform);
+		if(transform == nullptr) return *m_relativeTransform;
+
+		// the boxes of the element have a place of their own, the viewport's starts at 0 whatever the viewBox
+		const auto name = findAttribute(PropertyID::Transform_Box);
+		Rect box(Point(), currentViewportSize());
+		if(name && name->value() == "fill-box") box = fillBoundingBox();
+		if(name && name->value() == "stroke-box") box = strokeBoundingBox();
+
+		const Size size = box.size();
+		Transform own;
+		own.parse(transform->value().data(), transform->value().size(), &size);
+
+		m_relativeTransform = Transform::translated(box.x, box.y) * own * Transform::translated(-box.x, -box.y);
+		return *m_relativeTransform;
+	}
+
 	SVGPaintServer SVGGraphicsElement::getPaintServer(const Paint& paint, float opacity) const
 	{
 		if(paint.isNone()) return SVGPaintServer();

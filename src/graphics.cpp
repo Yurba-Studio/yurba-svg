@@ -147,7 +147,7 @@ namespace yurba::svg
 	}
 
 	// The values in brackets after a transform's name: required of them, or all. 0 if they are wrong.
-	static int parseParameters(std::string_view& input, float (&values)[6], int required, int all)
+	static int parseParameters(std::string_view& input, float (&values)[6], int required, int all, const Size* percentOf = nullptr)
 	{
 		skipOptionalSpaces(input);
 		if(!skipDelimiterAndOptionalSpaces(input, '(')) return 0;
@@ -156,6 +156,8 @@ namespace yurba::svg
 		bool comma = false;
 		while(count < all && parseNumber(input, values[count]))
 		{
+			if(percentOf && skipDelimiter(input, '%')) values[count] *= (count == 0 ? percentOf->w : percentOf->h) / 100.f;
+
 			++count;
 			skipOptionalSpaces(input);
 			comma = skipDelimiterAndOptionalSpaces(input, ',');
@@ -165,7 +167,7 @@ namespace yurba::svg
 		return right ? count : 0;
 	}
 
-	bool Transform::parse(const char* data, size_t length)
+	bool Transform::parse(const char* data, size_t length, const Size* percentOf)
 	{
 		std::string_view input(data, length);
 		reset();
@@ -184,7 +186,7 @@ namespace yurba::svg
 			}
 			else if(skipString(input, "translate"))
 			{
-				if(!parseParameters(input, v, 1, 2)) return false;
+				if(!parseParameters(input, v, 1, 2, percentOf)) return false;
 
 				translate(v[0], v[1]);
 			}

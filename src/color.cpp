@@ -190,17 +190,21 @@ namespace yurba::svg
 			return true;
 		}
 
-		bool skipComma(std::string_view& input)
+		// between a function's values: a comma or, in the newer form, a space
+		bool skipSeparator(std::string_view& input)
 		{
+			const size_t before = input.size();
 			skipOptionalSpaces(input);
-			return skipDelimiterAndOptionalSpaces(input, ',');
+			return skipDelimiterAndOptionalSpaces(input, ',') || input.size() < before;
 		}
 
 		// the alpha, if there is one, and the bracket after a function's three values
 		bool parseEnd(std::string_view& input, float& alpha)
 		{
 			alpha = 1;
-			if(skipComma(input) && !parseFraction(input, alpha)) return false;
+			skipOptionalSpaces(input);
+			if((skipDelimiterAndOptionalSpaces(input, ',') || skipDelimiterAndOptionalSpaces(input, '/')) && !parseFraction(input, alpha))
+				return false;
 
 			skipOptionalSpaces(input);
 			return skipDelimiter(input, ')');
@@ -209,7 +213,7 @@ namespace yurba::svg
 		std::optional<ColorF> parseRgb(std::string_view& input)
 		{
 			ColorF c;
-			if(!parseChannel(input, c.r) || !skipComma(input) || !parseChannel(input, c.g) || !skipComma(input) ||
+			if(!parseChannel(input, c.r) || !skipSeparator(input) || !parseChannel(input, c.g) || !skipSeparator(input) ||
 			   !parseChannel(input, c.b) || !parseEnd(input, c.a))
 				return std::nullopt;
 
@@ -222,8 +226,8 @@ namespace yurba::svg
 			float s = 0;
 			float l = 0;
 			float a = 0;
-			if(!parseNumber(input, h) || !skipComma(input) || !parseFraction(input, s) || !skipComma(input) || !parseFraction(input, l) ||
-			   !parseEnd(input, a))
+			if(!parseNumber(input, h) || !skipSeparator(input) || !parseFraction(input, s) || !skipSeparator(input) ||
+			   !parseFraction(input, l) || !parseEnd(input, a))
 				return std::nullopt;
 
 			h = std::fmod(h, 360.f);
@@ -273,6 +277,19 @@ namespace yurba::svg
 				if(!skipDelimiterAndOptionalSpaces(input, '(')) return std::nullopt;
 
 				return name[0] == 'r' ? parseRgb(input) : parseHsl(input);
+			}
+
+			// a file without color-scheme is light
+			if(name == "light" && skipDelimiter(input, '-'))
+			{
+				if(input.substr(0, 5) != "dark(") return std::nullopt;
+
+				input.remove_prefix(5);
+				const auto light = parseCssColor(input);
+				if(!light || !skipDelimiterAndOptionalSpaces(input, ',') || !parseCssColor(input) || !skipDelimiter(input, ')'))
+					return std::nullopt;
+
+				return light;
 			}
 
 			const auto found = std::ranges::lower_bound(kColors, name, {}, &NamedColor::name);

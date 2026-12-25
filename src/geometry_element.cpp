@@ -39,8 +39,15 @@ namespace yurba::svg
 			float capLimit = m_strokeData.lineWidth() / 2.f;
 			if(m_strokeData.lineCap() == LineCap::Square) capLimit *= kSqrt2;
 
+			// right angles and curves: a mitred corner reaches no further than the sides
+			const bool noSharpCorners = id() == ElementID::Rect || id() == ElementID::Circle || id() == ElementID::Ellipse;
+
 			float joinLimit = m_strokeData.lineWidth() / 2.f;
-			if(m_strokeData.lineJoin() == LineJoin::Miter)
+			if(noSharpCorners)
+			{
+				capLimit = joinLimit;
+			}
+			else if(m_strokeData.lineJoin() == LineJoin::Miter)
 			{
 				joinLimit *= m_strokeData.miterLimit();
 			}

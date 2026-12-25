@@ -108,6 +108,7 @@ namespace yurba::svg
 		Text_Orientation,
 		TextLength,
 		Transform,
+		Transform_Box,
 		ViewBox,
 		Visibility,
 		White_Space,
@@ -592,10 +593,14 @@ namespace yurba::svg
 
 			const Transform& value() const { return m_value; }
 
+			// has percentages, so value() is not it: see SVGGraphicsElement::localTransform
+			bool isRelative() const { return m_relative; }
+
 			bool parse(std::string_view input) final;
 
 		private:
 			Transform m_value;
+			bool m_relative = false;
 	};
 
 	class SVGPreserveAspectRatio final : public SVGProperty

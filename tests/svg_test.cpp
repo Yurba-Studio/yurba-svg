@@ -45,6 +45,10 @@ static void colors()
 	                          {"rgb(0, 50%, 255)", {0, 0.502f, 1, 1}},
 	                          {"rgba(255,0,0,.5)", {1, 0, 0, 0.5f}},
 	                          {"hsl(120, 100%, 25%)", {0, 0.5f, 0, 1}},
+	                          {"rgb(255 0 0 / 40%)", {1, 0, 0, 0.4f}},
+	                          {"hsl(120 100% 25%)", {0, 0.5f, 0, 1}},
+	                          {"light-dark(#f00, rgb(0, 0, 255))", {1, 0, 0, 1}},
+	                          {"light-dark(#f00)", {0, 0, 0, 1}},
 	                          {"RebeccaPurple", {0.4f, 0.2f, 0.6f, 1}},
 	                          // wrong ones leave the black of the initial value
 	                          {"#ff", {0, 0, 0, 1}},

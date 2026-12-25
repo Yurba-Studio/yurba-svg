@@ -8,6 +8,7 @@
 #include <forward_list>
 #include <list>
 #include <map>
+#include <optional>
 
 namespace yurba::svg
 {
@@ -391,13 +392,19 @@ namespace yurba::svg
 
 			const SVGTransform& transform() const { return m_transform; }
 
-			Transform localTransform() const override { return m_transform.value(); }
+			Transform localTransform() const override { return m_transform.isRelative() ? relativeTransform() : m_transform.value(); }
+
+			void layoutElement(const SVGLayoutState& state) override;
 
 			SVGPaintServer getPaintServer(const Paint& paint, float opacity) const;
 			StrokeData getStrokeData(const SVGLayoutState& state) const;
 
 		private:
+			// with percentages of its transform-box
+			const Transform& relativeTransform() const;
+
 			SVGTransform m_transform;
+			mutable std::optional<Transform> m_relativeTransform; // since the last layout
 	};
 
 	class SVGSVGElement : public SVGGraphicsElement, public SVGFitToViewBox

@@ -395,7 +395,8 @@ namespace yurba::svg
 			float xScale() const;
 			float yScale() const;
 
-			bool parse(const char* data, size_t length);
+			// percentOf: what percentages in translate() are of; without it they are wrong
+			bool parse(const char* data, size_t length, const Size* percentOf = nullptr);
 
 			static Transform translated(float tx, float ty);
 			static Transform scaled(float sx, float sy);
